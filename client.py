@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config 
-
+from protocol import encode_data_packet
 
 def main():
     parser = argparse.ArgumentParser()
@@ -11,6 +11,7 @@ def main():
     server = (args.server_ip,args.server_port)
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sequence = config.INITIAL_SEQUENCE_NUMBER
         while True:
             line = input("> ")
             if line == "exit":
@@ -27,7 +28,9 @@ def main():
             if not min_payload_size <= len(data) <= default_payload_size:
                 print(f"Enter a message between {min_payload_size} and {default_payload_size} bytes.")
                 continue
-            sock.sendto(data,server)
+            packet = encode_data_packet(data,sequence)
+            sock.sendto(packet,server)
+            sequence += 1
             print(f"Send {len(data)} bytes")
             
 if __name__ == "__main__":
