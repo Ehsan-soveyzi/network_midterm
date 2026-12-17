@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config 
-from protocol import encode_data_packet
+from protocol import encode_data_packet,decode_ack_packet
 
 def main():
     parser = argparse.ArgumentParser()
@@ -30,8 +30,17 @@ def main():
                 continue
             packet = encode_data_packet(data,sequence)
             sock.sendto(packet,server)
+            while True:
+                reply, server_address = sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
+                try:
+                    ack = decode_ack_packet(reply)
+                except ValueError:
+                    continue
+                if ack == sequence:
+                    break
+            print(f"ACK {sequence} received.")
             sequence += 1
-            print(f"Send {len(data)} bytes")
+            # print(f"Send {len(data)} bytes")
             
 if __name__ == "__main__":
     main()

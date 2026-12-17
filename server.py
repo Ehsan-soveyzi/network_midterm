@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config
-from protocol import decode_data_packet
+from protocol import decode_data_packet, encode_ack_packet
 
 def main():
     parser = argparse.ArgumentParser()
@@ -22,6 +22,8 @@ def main():
                     print(f"Discarded packet: {exc}")
                     continue
                 print(f"{address[0]}:{address[1]} > {message}")
+                ack_packet = encode_ack_packet(sequence)
+                sock.sendto(ack_packet, address)
         except KeyboardInterrupt:
             print("\nServer stopped.")
             
