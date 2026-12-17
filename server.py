@@ -11,19 +11,31 @@ def main():
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
         print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
-        
+        last_ack_by_client = {}
+        drop_first_ack = True
         try:
             while True:
                 data , address = sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
+                last_ack = last_ack_by_client.get(address,config.NO_ACK_NUMBER)
                 try:
                     sequence, payload = decode_data_packet(data)
-                    message = payload.decode(config.TEXT_ENCODING)
+                    if sequence == last_ack + 1:
+                        message = payload.decode(config.TEXT_ENCODING)
+                        print(f"{address[0]}:{address[1]} > {message}")
+                        last_ack = sequence
+                        last_ack_by_client[address] = last_ack
+                    else:
+                        print(f"Ignore DATA {sequence}, last accepted: {last_ack}")
                 except ValueError as exc:
                     print(f"Discarded packet: {exc}")
                     continue
-                print(f"{address[0]}:{address[1]} > {message}")
-                ack_packet = encode_ack_packet(sequence)
-                sock.sendto(ack_packet, address)
+                
+                if last_ack != config.NO_ACK_NUMBER:
+                    # if drop_first_ack:
+                    #     drop_first_ack = False
+                    #     print("Test: dropped first ACK")
+                    #     continue
+                    sock.sendto(encode_ack_packet(last_ack), address)
         except KeyboardInterrupt:
             print("\nServer stopped.")
             
