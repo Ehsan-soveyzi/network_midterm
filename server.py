@@ -1,19 +1,30 @@
 import argparse
 import socket
 import config
-from protocol import decode_message_size, decode_transfer_packet, encode_ack_packet
+from protocol import decode_message_start, decode_transfer_packet, encode_ack_packet
+import os
+
+def save_received_file(filename, data):
+    destination = os.path.join(config.RECEIVED_DIR, filename)
+    output = open(destination, "xb")
+    try:
+        with output:
+            output.write(data)
+    except OSError:
+        os.unlink(destination)
+        raise
+    
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port",type=int,required=True)
     args = parser.parse_args()
+    os.makedirs(config.RECEIVED_DIR, exist_ok=True)
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
         print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
         last_ack_by_client = {}
-        message_source = None
-        expected_size = None
-        message_data = bytearray()
+        pending = {}
 
         try:
             while True:
@@ -24,36 +35,40 @@ def main():
                     packet_type, sequence, payload = decode_transfer_packet(data)
                     if sequence == last_ack + 1:
                         if packet_type == config.PACKET_TYPE_MESSAGE_START:
-                            if address == message_source:
+                            if address in pending:
                                 raise ValueError("Current message is incomplete")
-                            expected_size = decode_message_size(payload)
-                            message_source = address
-                            message_data.clear()
+
+                            size, filename = decode_message_start(payload)
+                            pending[address] = (size, filename, bytearray())
                         else:
-                            if address != message_source:
+                            if address not in pending:
                                 raise ValueError("Receive MESSAGE_START before DATA")
 
-                            remaining = expected_size - len(message_data)
-                            expected_chunk_size = min(
-                                config.DEFAULT_PAYLOAD_SIZE_BYTES, remaining
-                            )
+                            size, filename, buffer = pending[address]
+                            remaining = size - len(buffer)
+                            expected_chunk_size = min(config.DEFAULT_PAYLOAD_SIZE_BYTES, remaining)
+
                             if len(payload) != expected_chunk_size:
                                 raise ValueError("Unexpected DATA payload size")
 
-                            if len(payload) == remaining:
-                                message = (message_data + payload).decode(config.TEXT_ENCODING)
-                                print(f"{address[0]}:{address[1]} > {message}")
-                                message_data.clear()
-                                message_source = None
-                                expected_size = None
+                            if len(payload) < remaining:
+                                buffer.extend(payload)
                             else:
-                                message_data.extend(payload)
+                                complete = buffer + payload
 
+                                if filename is None:
+                                    message = complete.decode(config.TEXT_ENCODING)
+                                    print(f"{address[0]}:{address[1]} > {message}")
+                                else:
+                                    save_received_file(filename, complete)
+                                    print(f"Saved {filename} ({size} bytes)")
+
+                                del pending[address]
                         last_ack = sequence
                         last_ack_by_client[address] = last_ack
                     else:
                         print(f"Ignored packet {sequence}, last accepted: {last_ack}")
-                except ValueError as exc:
+                except (ValueError,OSError) as exc:
                     print(f"Discarded packet: {exc}")
 
                 if last_ack != config.NO_ACK_NUMBER:

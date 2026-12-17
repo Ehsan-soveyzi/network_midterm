@@ -4,7 +4,7 @@ import config
 from checksum import internet_checksum
 
 HEADER = struct.Struct(config.PACKET_HEADER_FORMAT)
-MESSAGE_SIZE = struct.Struct(config.MESSAGE_SIZE_FORMAT)
+MESSAGE_METADATA = struct.Struct(config.MESSAGE_METADATA_FORMAT)
 
 def _encode_packet(packet_type, sequence, ack, payload):
     fields = (packet_type, sequence, ack, len(payload))
@@ -36,25 +36,49 @@ def encode_data_packet(payload, sequence):
     return _encode_packet(config.PACKET_TYPE_DATA, sequence, config.NO_ACK_NUMBER, payload)
 
 
-def encode_message_start(total_size, sequence):
-    if not config.MIN_MESSAGE_BYTES <= total_size <= config.MAX_TEXT_MESSAGE_BYTES:
-        raise ValueError("Invalid text message size")
+def encode_message_start(total_size, sequence, filename=None):
+    if filename is None:
+        kind = config.MESSAGE_TYPE_TEXT
+        name_bytes = b""
+    else:
+        kind = config.MESSAGE_TYPE_FILE
+        name_bytes = filename.encode(config.TEXT_ENCODING)
 
-    payload = MESSAGE_SIZE.pack(total_size)
+    payload = MESSAGE_METADATA.pack(kind, total_size) + name_bytes
+    decode_message_start(payload)
     return _encode_packet(
         config.PACKET_TYPE_MESSAGE_START, sequence, config.NO_ACK_NUMBER, payload
     )
+    
+def decode_message_start(payload):
+    if len(payload) < MESSAGE_METADATA.size:
+        raise ValueError("Incomplete MESSAGE_START")
 
+    kind, total_size = MESSAGE_METADATA.unpack_from(payload)
+    name_bytes = payload[MESSAGE_METADATA.size:]
 
-def decode_message_size(payload):
-    if len(payload) != MESSAGE_SIZE.size:
-        raise ValueError("Invalid MESSAGE_START payload")
+    if kind == config.MESSAGE_TYPE_TEXT and not name_bytes:
+        filename = None
+        max_size = config.MAX_TEXT_MESSAGE_BYTES
+    elif kind == config.MESSAGE_TYPE_FILE:
+        if not 1 <= len(name_bytes) <= config.MAX_FILENAME_BYTES:
+            raise ValueError("Invalid filename length")
 
-    (total_size,) = MESSAGE_SIZE.unpack(payload)
-    if not config.MIN_MESSAGE_BYTES <= total_size <= config.MAX_TEXT_MESSAGE_BYTES:
-        raise ValueError("Invalid text message size")
+        filename = name_bytes.decode(config.TEXT_ENCODING)
+        if filename in (".", "..") or any(
+            char in filename for char in ("/", "\\", "\x00")
+        ):
+            raise ValueError("Invalid filename")
 
-    return total_size
+        max_size = config.MAX_FILE_BYTES
+    else:
+        raise ValueError("Invalid message type or metadata")
+
+    if not config.MIN_MESSAGE_BYTES <= total_size <= max_size:
+        raise ValueError("Invalid message size")
+
+    return total_size, filename
+
 
 
 def decode_transfer_packet(packet):

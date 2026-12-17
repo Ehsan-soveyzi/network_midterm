@@ -3,6 +3,7 @@ import socket
 import config 
 from protocol import encode_data_packet,decode_ack_packet,encode_message_start
 import time
+import os
 
 def send_with_retry(sock, server, packet, sequence, timeout_seconds, max_attempts):
     for attempt in range(1, max_attempts + 1):
@@ -55,19 +56,32 @@ def main():
             if line == "exit":
                 break
             
-            command, _, message = line.partition(" ")
-            if command != "text":
-                print("Usage: text <message> or exit")
+            command, _, argument = line.partition(" ")
+            filename = None
+
+            try:
+                if command == "text":
+                    data = argument.encode(config.TEXT_ENCODING)
+                elif command == "file":
+                    if not argument:
+                        print("Usage: file <path>")
+                        continue
+
+                    filename = os.path.basename(argument)
+                    with open(argument, "rb") as source_file:
+                        data = source_file.read(config.MAX_FILE_BYTES + 1)
+
+                    if not 1 <= len(data) <= config.MAX_FILE_BYTES:
+                        raise ValueError("File must contain 1 byte to 5 MiB")
+                else:
+                    print("Usage: text <message>, file <path> or exit")
+                    continue
+
+                start_packet = encode_message_start(len(data), sequence, filename)
+            except (OSError, ValueError) as exc:
+                print(f"Cannot send message: {exc}")
                 continue
             
-            data = message.encode(config.TEXT_ENCODING)
-            if not config.MIN_MESSAGE_BYTES <= len(data) <= config.MAX_TEXT_MESSAGE_BYTES:
-                print(
-                    f"Enter a message between {config.MIN_MESSAGE_BYTES} "
-                    f"and {config.MAX_TEXT_MESSAGE_BYTES} bytes."
-                )
-                continue
-            start_packet = encode_message_start(len(data), sequence)
             if not send_with_retry(
                 sock, server, start_packet, sequence, timeout_seconds, args.max_attempts
             ):
