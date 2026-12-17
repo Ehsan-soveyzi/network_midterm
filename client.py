@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config 
-from protocol import encode_data_packet,decode_ack_packet
+from protocol import encode_data_packet,decode_ack_packet,encode_message_start
 import time
 
 def send_with_retry(sock, server, packet, sequence, timeout_seconds, max_attempts):
@@ -9,7 +9,7 @@ def send_with_retry(sock, server, packet, sequence, timeout_seconds, max_attempt
         sock.settimeout(None)
         sock.sendto(packet, server)
         deadline = time.monotonic() + timeout_seconds
-        print(f"Sent DATA {sequence}, attempt {attempt}/{max_attempts}")
+        print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
 
         while True:
             remaining = deadline - time.monotonic()
@@ -61,19 +61,29 @@ def main():
                 continue
             
             data = message.encode(config.TEXT_ENCODING)
-            min_payload_size = config.MIN_MESSAGE_BYTES
-            default_payload_size = config.DEFAULT_PAYLOAD_SIZE_BYTES
-            if not min_payload_size <= len(data) <= default_payload_size:
-                print(f"Enter a message between {min_payload_size} and {default_payload_size} bytes.")
+            if not config.MIN_MESSAGE_BYTES <= len(data) <= config.MAX_TEXT_MESSAGE_BYTES:
+                print(
+                    f"Enter a message between {config.MIN_MESSAGE_BYTES} "
+                    f"and {config.MAX_TEXT_MESSAGE_BYTES} bytes."
+                )
                 continue
-            packet = encode_data_packet(data,sequence)
-            if not send_with_retry(sock,server,packet,sequence,timeout_seconds,args.max_attempts):
-                raise SystemExit(f"Transfer failed for DATA {sequence}")
+            start_packet = encode_message_start(len(data), sequence)
+            if not send_with_retry(
+                sock, server, start_packet, sequence, timeout_seconds, args.max_attempts
+            ):
+                raise SystemExit(f"Transfer failed for MESSAGE_START {sequence}")
             sequence += 1
-            # print(f"Send {len(data)} bytes")
-            
+
+            payload_size = config.DEFAULT_PAYLOAD_SIZE_BYTES
+            for offset in range(0, len(data), payload_size):
+                chunk = data[offset:offset + payload_size]
+                packet = encode_data_packet(chunk, sequence)
+                if not send_with_retry(
+                    sock, server, packet, sequence, timeout_seconds, args.max_attempts
+                ):
+                    raise SystemExit(f"Transfer failed for DATA {sequence}")
+                sequence += 1
+
+
 if __name__ == "__main__":
     main()
-    
-
-    
