@@ -20,7 +20,7 @@ class ServerInbox:
     def __init__(
         self, sock, server, drop_first=(), *, drop_data_index=None,
         drop_data_count=config.DEFAULT_DROP_DATA_COUNT, duplicate_data_index=None,
-        corrupt_data_index=None,
+        corrupt_data_index=None, delay_data_index=None, delay_ms=config.DEFAULT_DELAY_MS,
     ):
         self.sock = sock
         self.server = server
@@ -28,9 +28,11 @@ class ServerInbox:
             sock, "client", drop_first, drop_data_index=drop_data_index,
             drop_data_count=drop_data_count, duplicate_data_index=duplicate_data_index,
             corrupt_data_index=corrupt_data_index,
+            delay_data_index=delay_data_index, delay_ms=delay_ms,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
+        self.drain_on_exit = False
         self.awaiting_ack = config.NO_ACK_NUMBER
         self.ack_received = False
         self.last_response = config.NO_ACK_NUMBER
@@ -43,12 +45,16 @@ class ServerInbox:
         self.thread.start()
         return self
 
-    def __exit__(self, *exc_info):
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.drain_on_exit = exc_type is None
         self.stop.set()
         self.thread.join()
 
     def receive(self):
-        while not self.stop.is_set():
+        while not self.stop.is_set() or (
+            self.drain_on_exit and self.emulator.has_delayed_packets()
+        ):
+            self.emulator.flush_delayed()
             try:
                 reply, address = self.sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
             except (socket.timeout, ConnectionResetError):
@@ -144,6 +150,14 @@ def main():
         "--corrupt-data-index", type=int,
         help="Corrupt one bit on the first forwarded send at this DATA index in each message",
     )
+    parser.add_argument(
+        "--delay-data-index", type=int,
+        help="Delay the first forwarded packet at this DATA index in each message",
+    )
+    parser.add_argument(
+        "--delay-ms", type=int, default=config.DEFAULT_DELAY_MS,
+        help="Delay in milliseconds for the selected DATA packet",
+    )
     args = parser.parse_args()
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
@@ -153,6 +167,10 @@ def main():
         parser.error("--duplicate-data-index must be positive")
     if args.corrupt_data_index is not None and args.corrupt_data_index < 1:
         parser.error("--corrupt-data-index must be positive")
+    if args.delay_data_index is not None and args.delay_data_index < 1:
+        parser.error("--delay-data-index must be positive")
+    if args.delay_ms < 0:
+        parser.error("--delay-ms must be nonnegative")
     if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
@@ -164,6 +182,7 @@ def main():
         sock, server, args.drop_first, drop_data_index=args.drop_data_index,
         drop_data_count=args.drop_data_count, duplicate_data_index=args.duplicate_data_index,
         corrupt_data_index=args.corrupt_data_index,
+        delay_data_index=args.delay_data_index, delay_ms=args.delay_ms,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)

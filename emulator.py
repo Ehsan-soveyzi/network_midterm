@@ -1,4 +1,5 @@
 import threading
+import time
 
 import config
 from protocol import HEADER
@@ -10,6 +11,7 @@ class NetworkEmulator:
         drop_data_count=config.DEFAULT_DROP_DATA_COUNT, drop_ack_data_index=None,
         duplicate_data_index=None, duplicate_ack_data_index=None,
         corrupt_data_index=None, corrupt_ack_data_index=None,
+        delay_data_index=None, delay_ack_data_index=None, delay_ms=config.DEFAULT_DELAY_MS,
     ):
         self.sock = sock
         self.side = side
@@ -26,11 +28,17 @@ class NetworkEmulator:
                 config.PACKET_TYPE_DATA: corrupt_data_index,
                 config.PACKET_TYPE_ACK: corrupt_ack_data_index,
             }, {}),
+            ("DELAY", {
+                config.PACKET_TYPE_DATA: delay_data_index if delay_ms else None,
+                config.PACKET_TYPE_ACK: delay_ack_data_index if delay_ms else None,
+            }, {}),
             ("DUPLICATE", {
                 config.PACKET_TYPE_DATA: duplicate_data_index,
                 config.PACKET_TYPE_ACK: duplicate_ack_data_index,
             }, {}),
         )
+        self.delay_ms = delay_ms
+        self.delayed_packets = []
         self.lock = threading.Lock()
 
     def sendto(self, packet, address, *, data_index=None):
@@ -69,6 +77,9 @@ class NetworkEmulator:
 
         if action is None:
             return self.sock.sendto(packet, address)
+
+        index_detail = "" if data_index is None else f" data_index={data_index}"
+        detail = f"{packet_name.upper()} seq={sequence} ack={ack}{index_detail}"
         if action == "DROP":
             sent = len(packet)
         elif action == "CORRUPT":
@@ -76,13 +87,34 @@ class NetworkEmulator:
             # The last byte belongs to the DATA payload or the empty ACK's checksum.
             damaged[-1] ^= 0x01
             sent = self.sock.sendto(damaged, address)
+        elif action == "DELAY":
+            with self.lock:
+                send_at = time.monotonic() + self.delay_ms / 1000
+                self.delayed_packets.append((send_at, bytes(packet), address, detail))
+                print(f"[EMULATOR][{self.side}] DELAY {detail} delay_ms={self.delay_ms}")
+            return len(packet)
         else:
             sent = self.sock.sendto(packet, address)
             self.sock.sendto(packet, address)
 
-        index_detail = "" if data_index is None else f" data_index={data_index}"
-        print(
-            f"[EMULATOR][{self.side}] {action} {packet_name.upper()} "
-            f"seq={sequence} ack={ack}{index_detail}"
-        )
+        print(f"[EMULATOR][{self.side}] {action} {detail}")
         return sent
+
+    def has_delayed_packets(self):
+        with self.lock:
+            return bool(self.delayed_packets)
+
+    def flush_delayed(self):
+        ready = []
+        now = time.monotonic()
+        with self.lock:
+            while self.delayed_packets and self.delayed_packets[0][0] <= now:
+                ready.append(self.delayed_packets.pop(0))
+
+        for _, packet, address, detail in ready:
+            try:
+                self.sock.sendto(packet, address)
+            except OSError as exc:
+                print(f"[EMULATOR][{self.side}] RELEASE_FAILED {detail}: {exc}")
+            else:
+                print(f"[EMULATOR][{self.side}] RELEASE {detail}")

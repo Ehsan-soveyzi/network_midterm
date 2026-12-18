@@ -59,6 +59,14 @@ def main():
         "--corrupt-ack-data-index", type=int,
         help="Corrupt one bit in the first forwarded ACK for this DATA index in each message",
     )
+    parser.add_argument(
+        "--delay-ack-data-index", type=int,
+        help="Delay the first forwarded ACK for this DATA index in each message",
+    )
+    parser.add_argument(
+        "--delay-ms", type=int, default=config.DEFAULT_DELAY_MS,
+        help="Delay in milliseconds for the selected ACK",
+    )
     args = parser.parse_args()
     if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
         parser.error("--drop-ack-data-index must be positive")
@@ -66,6 +74,10 @@ def main():
         parser.error("--duplicate-ack-data-index must be positive")
     if args.corrupt_ack_data_index is not None and args.corrupt_ack_data_index < 1:
         parser.error("--corrupt-ack-data-index must be positive")
+    if args.delay_ack_data_index is not None and args.delay_ack_data_index < 1:
+        parser.error("--delay-ack-data-index must be positive")
+    if args.delay_ms < 0:
+        parser.error("--delay-ms must be nonnegative")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
     timeout_seconds = args.timeout_ms / 1000
@@ -77,6 +89,7 @@ def main():
             sock, "server", args.drop_first, drop_ack_data_index=args.drop_ack_data_index,
             duplicate_ack_data_index=args.duplicate_ack_data_index,
             corrupt_ack_data_index=args.corrupt_ack_data_index,
+            delay_ack_data_index=args.delay_ack_data_index, delay_ms=args.delay_ms,
         )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}
@@ -88,6 +101,7 @@ def main():
 
         try:
             while True:
+                emulator.flush_delayed()
                 retry_responses(
                     emulator, responses, closed_clients, timeout_seconds, args.max_attempts
                 )
