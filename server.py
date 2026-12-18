@@ -1,8 +1,37 @@
 import argparse
-import socket
-import config
-from protocol import decode_message_start, decode_transfer_packet, encode_ack_packet
 import os
+import socket
+import time
+
+import config
+from protocol import (
+    decode_ack_packet,
+    decode_message_start,
+    decode_transfer_packet,
+    encode_ack_packet,
+    encode_response_packet,
+)
+
+
+def retry_responses(sock, responses, closed_clients, timeout_seconds, max_attempts):
+    now = time.monotonic()
+
+    for address, (sequence, packet, attempts, deadline) in list(responses.items()):
+        if now < deadline:
+            continue
+
+        if attempts >= max_attempts:
+            del responses[address]
+            closed_clients.add(address)
+            print(f"Response {sequence} failed for {address}")
+            continue
+
+        sock.sendto(packet, address)
+        print(f"Sent RESPONSE {sequence}, attempt {attempts + 1}/{max_attempts}")
+        responses[address] = (
+            sequence, packet, attempts + 1, time.monotonic() + timeout_seconds
+        )
+
 
 def save_received_file(filename, data):
     destination = os.path.join(config.RECEIVED_DIR, filename)
@@ -17,11 +46,19 @@ def save_received_file(filename, data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port",type=int,required=True)
+    parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
+    parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
     args = parser.parse_args()
+    if args.timeout_ms <= 0 or args.max_attempts <= 0:
+        parser.error("--timeout-ms and --max-attempts must be positive")
+    timeout_seconds = args.timeout_ms / 1000
     os.makedirs(config.RECEIVED_DIR, exist_ok=True)
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
+        sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
+        responses = {}
+        next_response = {}
         print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
         last_ack_by_client = {}
         pending = {}
@@ -29,7 +66,25 @@ def main():
 
         try:
             while True:
-                data, address = sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
+                retry_responses(
+                    sock, responses, closed_clients, timeout_seconds, args.max_attempts
+                )
+
+                try:
+                    data, address = sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
+                except (socket.timeout, ConnectionResetError):
+                    continue
+
+                try:
+                    ack = decode_ack_packet(data)
+                except ValueError:
+                    pass
+                else:
+                    response = responses.get(address)
+                    if response is not None and ack == response[0]:
+                        del responses[address]
+                        print(f"RESPONSE {ack} acknowledged by {address}")
+                    continue
                 last_ack = last_ack_by_client.get(address, config.NO_ACK_NUMBER)
 
                 try:
@@ -37,6 +92,8 @@ def main():
                     if sequence == last_ack + 1:
                         if address in closed_clients:
                             raise ValueError("Connection is already closed")
+                        if address in responses:
+                            raise ValueError("Confirm previous RESPONSE first")
                         if packet_type == config.PACKET_TYPE_OPEN:
                             if last_ack != config.NO_ACK_NUMBER:
                                 raise ValueError("Connection is already open")
@@ -80,7 +137,18 @@ def main():
                                 else:
                                     save_received_file(filename, complete)
                                     print(f"Saved {filename} ({size} bytes)")
-
+                                response_sequence = next_response.get(
+                                    address, config.INITIAL_SEQUENCE_NUMBER
+                                )
+                                kind = (
+                                    config.MESSAGE_TYPE_TEXT if filename is None
+                                    else config.MESSAGE_TYPE_FILE
+                                )
+                                reply = encode_response_packet(
+                                    response_sequence, sequence, kind, size
+                                )
+                                responses[address] = (response_sequence, reply, 0, 0.0)
+                                next_response[address] = response_sequence + 1
                                 del pending[address]
                         last_ack = sequence
                         last_ack_by_client[address] = last_ack

@@ -1,40 +1,110 @@
 import argparse
-import socket
-import config 
-from protocol import encode_data_packet,decode_ack_packet,encode_message_start,encode_open_packet,encode_close_packet
-import time
 import os
+import socket
+import threading
 
-def send_with_retry(sock, server, packet, sequence, timeout_seconds, max_attempts):
-    for attempt in range(1, max_attempts + 1):
-        sock.settimeout(None)
-        sock.sendto(packet, server)
-        deadline = time.monotonic() + timeout_seconds
-        print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
+import config
+from protocol import (
+    decode_ack_packet,
+    decode_response_packet,
+    encode_ack_packet,
+    encode_close_packet,
+    encode_data_packet,
+    encode_message_start,
+    encode_open_packet,
+)
 
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
 
-            sock.settimeout(remaining)
+class ServerInbox:
+    def __init__(self, sock, server):
+        self.sock = sock
+        self.server = server
+        self.ready = threading.Condition()
+        self.stop = threading.Event()
+        self.awaiting_ack = config.NO_ACK_NUMBER
+        self.ack_received = False
+        self.last_response = config.NO_ACK_NUMBER
+        self.expected_response = None
+        self.response_received = False
+
+    def __enter__(self):
+        self.sock.settimeout(config.RECEIVE_POLL_SECONDS)
+        self.thread = threading.Thread(target=self.receive, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc_info):
+        self.stop.set()
+        self.thread.join()
+
+    def receive(self):
+        while not self.stop.is_set():
             try:
-                reply, server_address = sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
-            except socket.timeout:
-                break
+                reply, address = self.sock.recvfrom(config.RECEIVE_BUFFER_SIZE_BYTES)
+            except (socket.timeout, ConnectionResetError):
+                continue
+
+            if address != self.server:
+                continue
 
             try:
                 ack = decode_ack_packet(reply)
             except ValueError:
-                continue
+                self.receive_response(reply)
+            else:
+                with self.ready:
+                    if ack == self.awaiting_ack:
+                        self.ack_received = True
+                        self.ready.notify_all()
 
-            if ack == sequence:
-                print(f"ACK {sequence} received from {server_address}.")
-                return True
+    def receive_response(self, reply):
+        try:
+            sequence, request, kind, size = decode_response_packet(reply)
+        except ValueError:
+            return
 
-        print(f"Timeout waiting for ACK {sequence}")
+        with self.ready:
+            if (
+                sequence == self.last_response + 1
+                and (request, kind, size) == self.expected_response
+            ):
+                self.last_response = sequence
+                self.response_received = True
+                self.sock.sendto(encode_ack_packet(sequence), self.server)
 
-    return False
+                if request == self.awaiting_ack:
+                    self.ack_received = True
+
+                self.ready.notify_all()
+            elif self.last_response != config.NO_ACK_NUMBER:
+                self.sock.sendto(encode_ack_packet(self.last_response), self.server)
+
+    def expect_response(self, request, kind, size):
+        with self.ready:
+            self.expected_response = (request, kind, size)
+            self.response_received = False
+
+    def wait_for_response(self, timeout_seconds):
+        with self.ready:
+            return self.ready.wait_for(lambda: self.response_received, timeout_seconds)
+
+    def send_with_retry(self, packet, sequence, timeout_seconds, max_attempts):
+        with self.ready:
+            self.awaiting_ack = sequence
+            self.ack_received = False
+
+        for attempt in range(1, max_attempts + 1):
+            self.sock.sendto(packet, self.server)
+            print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
+
+            with self.ready:
+                if self.ready.wait_for(lambda: self.ack_received, timeout_seconds):
+                    print(f"ACK {sequence} received")
+                    return True
+
+            print(f"Timeout waiting for ACK {sequence}")
+
+        return False
 
 
 def main():
@@ -49,24 +119,26 @@ def main():
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
-    server = (args.server_ip,args.server_port)
+    server = (socket.gethostbyname(args.server_ip), args.server_port)
     timeout_seconds = args.timeout_ms / 1000
     
-    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock, ServerInbox(sock, server) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
-        if not send_with_retry(
-            sock, server, open_packet, sequence, timeout_seconds, args.max_attempts
-        ):
+        if not inbox.send_with_retry(open_packet, sequence, timeout_seconds, args.max_attempts):
             raise SystemExit("Failed to open connection")
 
         sequence += 1
         while True:
-            line = input("> ")
+            try:
+                line = input("> ")
+            except EOFError:
+                line = "exit"
+
             if line == "exit":
                 close_packet = encode_close_packet(sequence)
-                if not send_with_retry(
-                    sock, server, close_packet, sequence, timeout_seconds, args.max_attempts
+                if not inbox.send_with_retry(
+                    close_packet, sequence, timeout_seconds, args.max_attempts
                 ):
                     raise SystemExit("Failed to close connection")
                 break
@@ -92,26 +164,38 @@ def main():
                     print("Usage: text <message>, file <path> or exit")
                     continue
 
-                start_packet = encode_message_start(len(data), sequence, filename,payload_size=args.payload_size)
+                start_packet = encode_message_start(
+                    len(data), sequence, filename, payload_size=args.payload_size
+                )
             except (OSError, ValueError) as exc:
                 print(f"Cannot send message: {exc}")
                 continue
             
-            if not send_with_retry(
-                sock, server, start_packet, sequence, timeout_seconds, args.max_attempts
+            if not inbox.send_with_retry(
+                start_packet, sequence, timeout_seconds, args.max_attempts
             ):
                 raise SystemExit(f"Transfer failed for MESSAGE_START {sequence}")
             sequence += 1
 
+            kind = config.MESSAGE_TYPE_TEXT if filename is None else config.MESSAGE_TYPE_FILE
             payload_size = args.payload_size
             for offset in range(0, len(data), payload_size):
                 chunk = data[offset:offset + payload_size]
+                if offset + len(chunk) == len(data):
+                    inbox.expect_response(sequence, kind, len(data))
+
                 packet = encode_data_packet(chunk, sequence)
-                if not send_with_retry(
-                    sock, server, packet, sequence, timeout_seconds, args.max_attempts
+                if not inbox.send_with_retry(
+                    packet, sequence, timeout_seconds, args.max_attempts
                 ):
                     raise SystemExit(f"Transfer failed for DATA {sequence}")
                 sequence += 1
+
+            if not inbox.wait_for_response(timeout_seconds * (args.max_attempts + 1)):
+                raise SystemExit("Server response timed out")
+
+            message_type = "text" if filename is None else "file"
+            print(f"Server received {message_type} ({len(data)} bytes)")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from checksum import internet_checksum
 
 HEADER = struct.Struct(config.PACKET_HEADER_FORMAT)
 MESSAGE_METADATA = struct.Struct(config.MESSAGE_METADATA_FORMAT)
+RESPONSE_METADATA = struct.Struct(config.RESPONSE_METADATA_FORMAT)
 
 def _encode_packet(packet_type, sequence, ack, payload):
     fields = (packet_type, sequence, ack, len(payload))
@@ -134,3 +135,33 @@ def encode_close_packet(sequence):
     return _encode_packet(
         config.PACKET_TYPE_CLOSE, sequence, config.NO_ACK_NUMBER, b""
     )
+
+
+# method for handeling response
+def encode_response_packet(sequence, request_sequence, kind, received_size):
+    payload = RESPONSE_METADATA.pack(kind, received_size)
+    return _encode_packet(
+        config.PACKET_TYPE_RESPONSE, sequence, request_sequence, payload
+    )
+
+
+def decode_response_packet(packet):
+    packet_type, sequence, request_sequence, payload = _decode_packet(packet)
+
+    if packet_type != config.PACKET_TYPE_RESPONSE or len(payload) != RESPONSE_METADATA.size:
+        raise ValueError("Invalid RESPONSE packet")
+    if min(sequence, request_sequence) < config.INITIAL_SEQUENCE_NUMBER:
+        raise ValueError("Invalid RESPONSE sequence")
+
+    kind, received_size = RESPONSE_METADATA.unpack(payload)
+    if kind == config.MESSAGE_TYPE_TEXT:
+        max_size = config.MAX_TEXT_MESSAGE_BYTES
+    elif kind == config.MESSAGE_TYPE_FILE:
+        max_size = config.MAX_FILE_BYTES
+    else:
+        raise ValueError("Invalid RESPONSE message type")
+
+    if not config.MIN_MESSAGE_BYTES <= received_size <= max_size:
+        raise ValueError("Invalid RESPONSE message size")
+
+    return sequence, request_sequence, kind, received_size
