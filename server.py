@@ -51,9 +51,15 @@ def main():
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[])
     parser.add_argument("--drop-ack-data-index", type=int,)
+    parser.add_argument(
+        "--duplicate-ack-data-index", type=int,
+        help="Duplicate the first forwarded ACK for this DATA index in each message",
+    )
     args = parser.parse_args()
     if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
         parser.error("--drop-ack-data-index must be positive")
+    if args.duplicate_ack_data_index is not None and args.duplicate_ack_data_index < 1:
+        parser.error("--duplicate-ack-data-index must be positive")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
     timeout_seconds = args.timeout_ms / 1000
@@ -62,7 +68,8 @@ def main():
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
         emulator = NetworkEmulator(
-            sock, "server", args.drop_first, drop_ack_data_index=args.drop_ack_data_index
+            sock, "server", args.drop_first, drop_ack_data_index=args.drop_ack_data_index,
+            duplicate_ack_data_index=args.duplicate_ack_data_index,
         )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}

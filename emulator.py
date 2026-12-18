@@ -8,6 +8,7 @@ class NetworkEmulator:
     def __init__(
         self, sock, side, drop_first, *, drop_data_index=None,
         drop_data_count=config.DEFAULT_DROP_DATA_COUNT, drop_ack_data_index=None,
+        duplicate_data_index=None, duplicate_ack_data_index=None,
     ):
         self.sock = sock
         self.side = side
@@ -19,6 +20,11 @@ class NetworkEmulator:
             config.PACKET_TYPE_ACK: (drop_ack_data_index, 1),
         }
         self.index_drop_progress = {}
+        self.duplicate_targets = {
+            config.PACKET_TYPE_DATA: duplicate_data_index,
+            config.PACKET_TYPE_ACK: duplicate_ack_data_index,
+        }
+        self.last_duplicate = {}
         self.lock = threading.Lock()
 
     def sendto(self, packet, address, *, data_index=None):
@@ -40,12 +46,26 @@ class NetworkEmulator:
                     self.index_drop_progress[key] = (packet_number, drop_count + 1)
                     dropped = "ack" if is_ack else "data"
 
-        if dropped is not None:
-            index_detail = "" if data_index is None else f" data_index={data_index}"
-            print(
-                f"[EMULATOR][{self.side}] DROP {dropped.upper()} "
-                f"seq={sequence} ack={ack}{index_detail}"
+            duplicate = (
+                dropped is None
+                and data_index is not None
+                and data_index == self.duplicate_targets.get(packet_type)
+                and packet_number > self.last_duplicate.get(key, config.NO_ACK_NUMBER)
             )
-            return len(packet)
+            if duplicate:
+                self.last_duplicate[key] = packet_number
 
-        return self.sock.sendto(packet, address)
+        if dropped is not None:
+            event = f"DROP {dropped.upper()}"
+            sent = len(packet)
+        else:
+            sent = self.sock.sendto(packet, address)
+            if not duplicate:
+                return sent
+
+            self.sock.sendto(packet, address)
+            event = "DUPLICATE ACK" if is_ack else "DUPLICATE DATA"
+
+        index_detail = "" if data_index is None else f" data_index={data_index}"
+        print(f"[EMULATOR][{self.side}] {event} seq={sequence} ack={ack}{index_detail}")
+        return sent

@@ -19,13 +19,13 @@ from protocol import (
 class ServerInbox:
     def __init__(
         self, sock, server, drop_first=(), *, drop_data_index=None,
-        drop_data_count=config.DEFAULT_DROP_DATA_COUNT,
+        drop_data_count=config.DEFAULT_DROP_DATA_COUNT, duplicate_data_index=None,
     ):
         self.sock = sock
         self.server = server
         self.emulator = NetworkEmulator(
             sock, "client", drop_first, drop_data_index=drop_data_index,
-            drop_data_count=drop_data_count,
+            drop_data_count=drop_data_count, duplicate_data_index=duplicate_data_index,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
@@ -134,11 +134,17 @@ def main():
         "--drop-data-count", type=int, default=config.DEFAULT_DROP_DATA_COUNT,
         help="Number of initial sends to drop for the selected DATA index",
     )
+    parser.add_argument(
+        "--duplicate-data-index", type=int,
+        help="Duplicate the first forwarded packet at this DATA index in each message",
+    )
     args = parser.parse_args()
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
     if args.drop_data_count < 0:
         parser.error("--drop-data-count must be nonnegative")
+    if args.duplicate_data_index is not None and args.duplicate_data_index < 1:
+        parser.error("--duplicate-data-index must be positive")
     if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
@@ -148,7 +154,7 @@ def main():
     
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock, ServerInbox(
         sock, server, args.drop_first, drop_data_index=args.drop_data_index,
-        drop_data_count=args.drop_data_count,
+        drop_data_count=args.drop_data_count, duplicate_data_index=args.duplicate_data_index,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
