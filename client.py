@@ -4,7 +4,13 @@ import socket
 import threading
 
 import config
-from emulator import NetworkEmulator, add_outage_arguments, outage_options
+from emulator import (
+    NetworkEmulator,
+    add_outage_arguments,
+    add_random_loss_arguments,
+    outage_options,
+    random_loss_options,
+)
 from protocol import (
     decode_ack_packet,
     decode_response_packet,
@@ -23,6 +29,7 @@ class ServerInbox:
         corrupt_data_index=None, delay_data_index=None, delay_ms=config.DEFAULT_DELAY_MS,
         outage_after_data_index=None, outage_ms=config.DEFAULT_OUTAGE_MS,
         outage_permanent=False,
+        loss_percent=config.DEFAULT_LOSS_PERCENT, seed=None,
     ):
         self.sock = sock
         self.server = server
@@ -33,6 +40,7 @@ class ServerInbox:
             delay_data_index=delay_data_index, delay_ms=delay_ms,
             outage_after_data_index=outage_after_data_index, outage_ms=outage_ms,
             outage_permanent=outage_permanent,
+            loss_percent=loss_percent, seed=seed,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
@@ -166,8 +174,10 @@ def main():
         help="Delay in milliseconds for the selected DATA packet",
     )
     add_outage_arguments(parser)
+    add_random_loss_arguments(parser)
     args = parser.parse_args()
     outage = outage_options(parser, args)
+    random_loss = random_loss_options(parser, args)
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
     if args.drop_data_count < 0:
@@ -193,6 +203,7 @@ def main():
         corrupt_data_index=args.corrupt_data_index,
         delay_data_index=args.delay_data_index, delay_ms=args.delay_ms,
         **outage,
+        **random_loss,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)

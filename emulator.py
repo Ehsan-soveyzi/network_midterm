@@ -1,8 +1,23 @@
+import random
 import threading
 import time
 
 import config
 from protocol import HEADER
+
+
+def add_random_loss_arguments(parser):
+    parser.add_argument(
+        "--loss-percent", type=float, default=config.DEFAULT_LOSS_PERCENT,
+        help="Random loss percentage for outgoing DATA, ACK and RESPONSE packets",
+    )
+    parser.add_argument("--seed", type=int, help="Seed for random packet loss")
+
+
+def random_loss_options(parser, args):
+    if not 0 <= args.loss_percent <= 100:
+        parser.error("--loss-percent must be between 0 and 100")
+    return {"loss_percent": args.loss_percent, "seed": args.seed}
 
 
 def add_outage_arguments(parser):
@@ -43,6 +58,7 @@ class NetworkEmulator:
         delay_data_index=None, delay_ack_data_index=None, delay_ms=config.DEFAULT_DELAY_MS,
         outage_after_data_index=None, outage_ms=config.DEFAULT_OUTAGE_MS,
         outage_permanent=False,
+        loss_percent=config.DEFAULT_LOSS_PERCENT, seed=None,
     ):
         self.sock = sock
         self.side = side
@@ -76,6 +92,8 @@ class NetworkEmulator:
         self.outage_permanent = outage_permanent
         self.outage_started = False
         self.outage_until = None
+        self.loss_probability = loss_percent / 100
+        self.random = random.Random(seed)
         self.lock = threading.RLock()
 
     def acknowledge_data(self, data_index):
@@ -130,6 +148,12 @@ class NetworkEmulator:
                 ):
                     applied[key] = packet_number
                     return fault
+        if (
+            self.loss_probability
+            and packet_type in config.RANDOM_LOSS_PACKET_TYPES
+            and self.random.random() < self.loss_probability
+        ):
+            return "RANDOM_DROP"
         return None
 
     def sendto(self, packet, address, *, data_index=None):
@@ -147,7 +171,7 @@ class NetworkEmulator:
                 return len(packet)
 
             action = self._pick_fault(packet_type, packet_number, address, data_index)
-            if action == "DROP":
+            if action in ("DROP", "RANDOM_DROP"):
                 sent = len(packet)
             elif action == "CORRUPT":
                 damaged = bytearray(packet)
