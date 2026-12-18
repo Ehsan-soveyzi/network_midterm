@@ -25,6 +25,7 @@ def main():
         print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
         last_ack_by_client = {}
         pending = {}
+        closed_clients = set()
 
         try:
             while True:
@@ -34,12 +35,19 @@ def main():
                 try:
                     packet_type, sequence, payload = decode_transfer_packet(data)
                     if sequence == last_ack + 1:
+                        if address in closed_clients:
+                            raise ValueError("Connection is already closed")
                         if packet_type == config.PACKET_TYPE_OPEN:
                             if last_ack != config.NO_ACK_NUMBER:
                                 raise ValueError("Connection is already open")
                             print(f"Connection opened from {address}")
                         elif last_ack == config.NO_ACK_NUMBER:
                             raise ValueError("Receive OPEN before transferring a message")
+                        elif packet_type == config.PACKET_TYPE_CLOSE:
+                            if address in pending:
+                                raise ValueError("Current message is incomplete")
+                            closed_clients.add(address)
+                            print(f"Connection closed from {address}")
                         elif packet_type == config.PACKET_TYPE_MESSAGE_START:
                             if address in pending:
                                 raise ValueError("Current message is incomplete")

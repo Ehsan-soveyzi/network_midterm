@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config 
-from protocol import encode_data_packet,decode_ack_packet,encode_message_start,encode_open_packet
+from protocol import encode_data_packet,decode_ack_packet,encode_message_start,encode_open_packet,encode_close_packet
 import time
 import os
 
@@ -64,6 +64,11 @@ def main():
         while True:
             line = input("> ")
             if line == "exit":
+                close_packet = encode_close_packet(sequence)
+                if not send_with_retry(
+                    sock, server, close_packet, sequence, timeout_seconds, args.max_attempts
+                ):
+                    raise SystemExit("Failed to close connection")
                 break
             
             command, _, argument = line.partition(" ")

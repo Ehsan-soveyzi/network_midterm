@@ -92,11 +92,11 @@ def decode_message_start(payload):
 def decode_transfer_packet(packet):
     packet_type, sequence, _, payload = _decode_packet(packet)
 
-    if packet_type not in (config.PACKET_TYPE_MESSAGE_START, config.PACKET_TYPE_DATA, config.PACKET_TYPE_OPEN):
+    if packet_type not in (config.PACKET_TYPE_MESSAGE_START, config.PACKET_TYPE_DATA, config.PACKET_TYPE_OPEN, config.PACKET_TYPE_CLOSE):
         raise ValueError("Unexpected packet type")
     
-    if packet_type == config.PACKET_TYPE_OPEN and payload:
-        raise ValueError("OPEN must have an empty payload")
+    if packet_type in (config.PACKET_TYPE_OPEN,config.PACKET_TYPE_CLOSE) and payload:
+        raise ValueError("OPEN and CLOSE packet must have an empty payload")
     
     if packet_type == config.PACKET_TYPE_DATA:
         if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.MAX_PAYLOAD_SIZE_BYTES:
@@ -127,4 +127,10 @@ def decode_ack_packet(packet):
 def encode_open_packet(sequence):
     return _encode_packet(
         config.PACKET_TYPE_OPEN, sequence, config.NO_ACK_NUMBER, b""
+    )
+    
+# method for CLOSE packet type exit    
+def encode_close_packet(sequence):
+    return _encode_packet(
+        config.PACKET_TYPE_CLOSE, sequence, config.NO_ACK_NUMBER, b""
     )
