@@ -9,6 +9,7 @@ class NetworkEmulator:
         self, sock, side, drop_first, *, drop_data_index=None,
         drop_data_count=config.DEFAULT_DROP_DATA_COUNT, drop_ack_data_index=None,
         duplicate_data_index=None, duplicate_ack_data_index=None,
+        corrupt_data_index=None, corrupt_ack_data_index=None,
     ):
         self.sock = sock
         self.side = side
@@ -20,19 +21,26 @@ class NetworkEmulator:
             config.PACKET_TYPE_ACK: (drop_ack_data_index, 1),
         }
         self.index_drop_progress = {}
-        self.duplicate_targets = {
-            config.PACKET_TYPE_DATA: duplicate_data_index,
-            config.PACKET_TYPE_ACK: duplicate_ack_data_index,
-        }
-        self.last_duplicate = {}
+        self.indexed_faults = (
+            ("CORRUPT", {
+                config.PACKET_TYPE_DATA: corrupt_data_index,
+                config.PACKET_TYPE_ACK: corrupt_ack_data_index,
+            }, {}),
+            ("DUPLICATE", {
+                config.PACKET_TYPE_DATA: duplicate_data_index,
+                config.PACKET_TYPE_ACK: duplicate_ack_data_index,
+            }, {}),
+        )
         self.lock = threading.Lock()
 
     def sendto(self, packet, address, *, data_index=None):
         packet_type, sequence, ack, _, _ = HEADER.unpack_from(packet)
         is_ack = packet_type == config.PACKET_TYPE_ACK
         packet_number = ack if is_ack else sequence
+        packet_name = "ack" if is_ack else "data"
         target, drop_limit = self.index_drop_rules.get(packet_type, (None, 0))
         key = (address, packet_type)
+        action = None
 
         with self.lock:
             dropped = self.drop_once.pop(packet_type, None)
@@ -44,28 +52,37 @@ class NetworkEmulator:
                     drop_count = 0
                 if packet_number >= last_number and drop_count < drop_limit:
                     self.index_drop_progress[key] = (packet_number, drop_count + 1)
-                    dropped = "ack" if is_ack else "data"
+                    dropped = packet_name
 
-            duplicate = (
-                dropped is None
-                and data_index is not None
-                and data_index == self.duplicate_targets.get(packet_type)
-                and packet_number > self.last_duplicate.get(key, config.NO_ACK_NUMBER)
-            )
-            if duplicate:
-                self.last_duplicate[key] = packet_number
+            if dropped is not None:
+                action = "DROP"
+                packet_name = dropped
+            elif data_index is not None:
+                for fault, targets, applied in self.indexed_faults:
+                    if (
+                        data_index == targets.get(packet_type)
+                        and packet_number > applied.get(key, config.NO_ACK_NUMBER)
+                    ):
+                        applied[key] = packet_number
+                        action = fault
+                        break
 
-        if dropped is not None:
-            event = f"DROP {dropped.upper()}"
+        if action is None:
+            return self.sock.sendto(packet, address)
+        if action == "DROP":
             sent = len(packet)
+        elif action == "CORRUPT":
+            damaged = bytearray(packet)
+            # The last byte belongs to the DATA payload or the empty ACK's checksum.
+            damaged[-1] ^= 0x01
+            sent = self.sock.sendto(damaged, address)
         else:
             sent = self.sock.sendto(packet, address)
-            if not duplicate:
-                return sent
-
             self.sock.sendto(packet, address)
-            event = "DUPLICATE ACK" if is_ack else "DUPLICATE DATA"
 
         index_detail = "" if data_index is None else f" data_index={data_index}"
-        print(f"[EMULATOR][{self.side}] {event} seq={sequence} ack={ack}{index_detail}")
+        print(
+            f"[EMULATOR][{self.side}] {action} {packet_name.upper()} "
+            f"seq={sequence} ack={ack}{index_detail}"
+        )
         return sent

@@ -55,11 +55,17 @@ def main():
         "--duplicate-ack-data-index", type=int,
         help="Duplicate the first forwarded ACK for this DATA index in each message",
     )
+    parser.add_argument(
+        "--corrupt-ack-data-index", type=int,
+        help="Corrupt one bit in the first forwarded ACK for this DATA index in each message",
+    )
     args = parser.parse_args()
     if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
         parser.error("--drop-ack-data-index must be positive")
     if args.duplicate_ack_data_index is not None and args.duplicate_ack_data_index < 1:
         parser.error("--duplicate-ack-data-index must be positive")
+    if args.corrupt_ack_data_index is not None and args.corrupt_ack_data_index < 1:
+        parser.error("--corrupt-ack-data-index must be positive")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
     timeout_seconds = args.timeout_ms / 1000
@@ -70,6 +76,7 @@ def main():
         emulator = NetworkEmulator(
             sock, "server", args.drop_first, drop_ack_data_index=args.drop_ack_data_index,
             duplicate_ack_data_index=args.duplicate_ack_data_index,
+            corrupt_ack_data_index=args.corrupt_ack_data_index,
         )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}
