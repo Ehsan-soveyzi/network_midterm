@@ -92,9 +92,12 @@ def decode_message_start(payload):
 def decode_transfer_packet(packet):
     packet_type, sequence, _, payload = _decode_packet(packet)
 
-    if packet_type not in (config.PACKET_TYPE_MESSAGE_START, config.PACKET_TYPE_DATA):
-        raise ValueError("Expected MESSAGE_START or DATA packet")
-
+    if packet_type not in (config.PACKET_TYPE_MESSAGE_START, config.PACKET_TYPE_DATA, config.PACKET_TYPE_OPEN):
+        raise ValueError("Unexpected packet type")
+    
+    if packet_type == config.PACKET_TYPE_OPEN and payload:
+        raise ValueError("OPEN must have an empty payload")
+    
     if packet_type == config.PACKET_TYPE_DATA:
         if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.MAX_PAYLOAD_SIZE_BYTES:
             raise ValueError("Invalid DATA payload size")
@@ -118,3 +121,10 @@ def decode_ack_packet(packet):
     if packet_type != config.PACKET_TYPE_ACK or payload or ack < config.INITIAL_SEQUENCE_NUMBER:
         raise ValueError("Invalid ACK packet")
     return ack
+
+
+# method for OPEN packet type handeling
+def encode_open_packet(sequence):
+    return _encode_packet(
+        config.PACKET_TYPE_OPEN, sequence, config.NO_ACK_NUMBER, b""
+    )

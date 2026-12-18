@@ -34,7 +34,13 @@ def main():
                 try:
                     packet_type, sequence, payload = decode_transfer_packet(data)
                     if sequence == last_ack + 1:
-                        if packet_type == config.PACKET_TYPE_MESSAGE_START:
+                        if packet_type == config.PACKET_TYPE_OPEN:
+                            if last_ack != config.NO_ACK_NUMBER:
+                                raise ValueError("Connection is already open")
+                            print(f"Connection opened from {address}")
+                        elif last_ack == config.NO_ACK_NUMBER:
+                            raise ValueError("Receive OPEN before transferring a message")
+                        elif packet_type == config.PACKET_TYPE_MESSAGE_START:
                             if address in pending:
                                 raise ValueError("Current message is incomplete")
 

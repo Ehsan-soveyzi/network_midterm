@@ -1,7 +1,7 @@
 import argparse
 import socket
 import config 
-from protocol import encode_data_packet,decode_ack_packet,encode_message_start
+from protocol import encode_data_packet,decode_ack_packet,encode_message_start,encode_open_packet
 import time
 import os
 
@@ -54,6 +54,13 @@ def main():
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sequence = config.INITIAL_SEQUENCE_NUMBER
+        open_packet = encode_open_packet(sequence)
+        if not send_with_retry(
+            sock, server, open_packet, sequence, timeout_seconds, args.max_attempts
+        ):
+            raise SystemExit("Failed to open connection")
+
+        sequence += 1
         while True:
             line = input("> ")
             if line == "exit":

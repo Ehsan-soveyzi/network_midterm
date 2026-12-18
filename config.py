@@ -39,3 +39,6 @@ MESSAGE_TYPE_TEXT = 1
 MESSAGE_TYPE_FILE = 2
 MAX_FILE_BYTES = 5 * 1024 * 1024
 RECEIVED_DIR = "received"
+
+# simple handshaking(making UDP reliable)
+PACKET_TYPE_OPEN = 3
