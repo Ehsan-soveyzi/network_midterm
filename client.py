@@ -17,11 +17,15 @@ from protocol import (
 
 
 class ServerInbox:
-    def __init__(self, sock, server, drop_first=(), *, drop_data_index=None):
+    def __init__(
+        self, sock, server, drop_first=(), *, drop_data_index=None,
+        drop_data_count=config.DEFAULT_DROP_DATA_COUNT,
+    ):
         self.sock = sock
         self.server = server
         self.emulator = NetworkEmulator(
-            sock, "client", drop_first, drop_data_index=drop_data_index
+            sock, "client", drop_first, drop_data_index=drop_data_index,
+            drop_data_count=drop_data_count,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
@@ -124,11 +128,17 @@ def main():
         "--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[]
     )
     parser.add_argument(
-        "--drop-data-index", type=int, help="Drop the first send of this DATA index in each message"
+        "--drop-data-index", type=int, help="Select the DATA index to drop in each message"
+    )
+    parser.add_argument(
+        "--drop-data-count", type=int, default=config.DEFAULT_DROP_DATA_COUNT,
+        help="Number of initial sends to drop for the selected DATA index",
     )
     args = parser.parse_args()
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
+    if args.drop_data_count < 0:
+        parser.error("--drop-data-count must be nonnegative")
     if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
@@ -137,7 +147,8 @@ def main():
     timeout_seconds = args.timeout_ms / 1000
     
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock, ServerInbox(
-        sock, server, args.drop_first, drop_data_index=args.drop_data_index
+        sock, server, args.drop_first, drop_data_index=args.drop_data_index,
+        drop_data_count=args.drop_data_count,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)

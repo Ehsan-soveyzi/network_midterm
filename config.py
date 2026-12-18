@@ -48,6 +48,7 @@ RECEIVED_DIR = "received"
 
 
 # emulator setting
+DEFAULT_DROP_DATA_COUNT = 1
 EMULATOR_PACKET_TYPES = {
     "open": PACKET_TYPE_OPEN,
     "close": PACKET_TYPE_CLOSE,
