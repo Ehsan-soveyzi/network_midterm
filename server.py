@@ -4,7 +4,7 @@ import socket
 import time
 
 import config
-from emulator import NetworkEmulator
+from emulator import NetworkEmulator, add_outage_arguments, outage_options
 from protocol import (
     decode_ack_packet,
     decode_message_start,
@@ -67,7 +67,9 @@ def main():
         "--delay-ms", type=int, default=config.DEFAULT_DELAY_MS,
         help="Delay in milliseconds for the selected ACK",
     )
+    add_outage_arguments(parser)
     args = parser.parse_args()
+    outage = outage_options(parser, args)
     if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
         parser.error("--drop-ack-data-index must be positive")
     if args.duplicate_ack_data_index is not None and args.duplicate_ack_data_index < 1:
@@ -90,6 +92,7 @@ def main():
             duplicate_ack_data_index=args.duplicate_ack_data_index,
             corrupt_ack_data_index=args.corrupt_ack_data_index,
             delay_ack_data_index=args.delay_ack_data_index, delay_ms=args.delay_ms,
+            **outage,
         )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}

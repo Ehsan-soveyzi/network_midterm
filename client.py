@@ -4,7 +4,7 @@ import socket
 import threading
 
 import config
-from emulator import NetworkEmulator
+from emulator import NetworkEmulator, add_outage_arguments, outage_options
 from protocol import (
     decode_ack_packet,
     decode_response_packet,
@@ -21,6 +21,8 @@ class ServerInbox:
         self, sock, server, drop_first=(), *, drop_data_index=None,
         drop_data_count=config.DEFAULT_DROP_DATA_COUNT, duplicate_data_index=None,
         corrupt_data_index=None, delay_data_index=None, delay_ms=config.DEFAULT_DELAY_MS,
+        outage_after_data_index=None, outage_ms=config.DEFAULT_OUTAGE_MS,
+        outage_permanent=False,
     ):
         self.sock = sock
         self.server = server
@@ -29,11 +31,14 @@ class ServerInbox:
             drop_data_count=drop_data_count, duplicate_data_index=duplicate_data_index,
             corrupt_data_index=corrupt_data_index,
             delay_data_index=delay_data_index, delay_ms=delay_ms,
+            outage_after_data_index=outage_after_data_index, outage_ms=outage_ms,
+            outage_permanent=outage_permanent,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
         self.drain_on_exit = False
         self.awaiting_ack = config.NO_ACK_NUMBER
+        self.awaiting_data_index = None
         self.ack_received = False
         self.last_response = config.NO_ACK_NUMBER
         self.expected_response = None
@@ -70,6 +75,7 @@ class ServerInbox:
             else:
                 with self.ready:
                     if ack == self.awaiting_ack:
+                        self.emulator.acknowledge_data(self.awaiting_data_index)
                         self.ack_received = True
                         self.ready.notify_all()
 
@@ -109,6 +115,7 @@ class ServerInbox:
     ):
         with self.ready:
             self.awaiting_ack = sequence
+            self.awaiting_data_index = data_index
             self.ack_received = False
 
         for attempt in range(1, max_attempts + 1):
@@ -158,7 +165,9 @@ def main():
         "--delay-ms", type=int, default=config.DEFAULT_DELAY_MS,
         help="Delay in milliseconds for the selected DATA packet",
     )
+    add_outage_arguments(parser)
     args = parser.parse_args()
+    outage = outage_options(parser, args)
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
     if args.drop_data_count < 0:
@@ -183,6 +192,7 @@ def main():
         drop_data_count=args.drop_data_count, duplicate_data_index=args.duplicate_data_index,
         corrupt_data_index=args.corrupt_data_index,
         delay_data_index=args.delay_data_index, delay_ms=args.delay_ms,
+        **outage,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
