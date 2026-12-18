@@ -31,12 +31,17 @@ def _decode_packet(packet):
 
 
 def encode_data_packet(payload, sequence):
-    if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.DEFAULT_PAYLOAD_SIZE_BYTES:
+    if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.MAX_PAYLOAD_SIZE_BYTES:
         raise ValueError("Invalid DATA payload size")
     return _encode_packet(config.PACKET_TYPE_DATA, sequence, config.NO_ACK_NUMBER, payload)
 
 
-def encode_message_start(total_size, sequence, filename=None):
+def encode_message_start(
+    total_size, sequence, filename=None, payload_size=config.DEFAULT_PAYLOAD_SIZE_BYTES
+):
+    if not config.MIN_PAYLOAD_SIZE_BYTES <= payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
+        raise ValueError("Invalid DATA payload size setting")
+
     if filename is None:
         kind = config.MESSAGE_TYPE_TEXT
         name_bytes = b""
@@ -44,7 +49,7 @@ def encode_message_start(total_size, sequence, filename=None):
         kind = config.MESSAGE_TYPE_FILE
         name_bytes = filename.encode(config.TEXT_ENCODING)
 
-    payload = MESSAGE_METADATA.pack(kind, total_size) + name_bytes
+    payload = MESSAGE_METADATA.pack(kind, total_size, payload_size) + name_bytes
     decode_message_start(payload)
     return _encode_packet(
         config.PACKET_TYPE_MESSAGE_START, sequence, config.NO_ACK_NUMBER, payload
@@ -54,7 +59,10 @@ def decode_message_start(payload):
     if len(payload) < MESSAGE_METADATA.size:
         raise ValueError("Incomplete MESSAGE_START")
 
-    kind, total_size = MESSAGE_METADATA.unpack_from(payload)
+    kind, total_size, payload_size = MESSAGE_METADATA.unpack_from(payload)
+    if not config.MIN_PAYLOAD_SIZE_BYTES <= payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
+        raise ValueError("Invalid DATA payload size setting")
+    
     name_bytes = payload[MESSAGE_METADATA.size:]
 
     if kind == config.MESSAGE_TYPE_TEXT and not name_bytes:
@@ -66,7 +74,7 @@ def decode_message_start(payload):
 
         filename = name_bytes.decode(config.TEXT_ENCODING)
         if filename in (".", "..") or any(
-            char in filename for char in ("/", "\\", "\x00")
+            char in filename for char in ("/", "\\", ":", "\x00")
         ):
             raise ValueError("Invalid filename")
 
@@ -77,7 +85,7 @@ def decode_message_start(payload):
     if not config.MIN_MESSAGE_BYTES <= total_size <= max_size:
         raise ValueError("Invalid message size")
 
-    return total_size, filename
+    return total_size, filename, payload_size
 
 
 
@@ -88,7 +96,7 @@ def decode_transfer_packet(packet):
         raise ValueError("Expected MESSAGE_START or DATA packet")
 
     if packet_type == config.PACKET_TYPE_DATA:
-        if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.DEFAULT_PAYLOAD_SIZE_BYTES:
+        if not config.MIN_MESSAGE_BYTES <= len(payload) <= config.MAX_PAYLOAD_SIZE_BYTES:
             raise ValueError("Invalid DATA payload size")
 
     return packet_type, sequence, payload

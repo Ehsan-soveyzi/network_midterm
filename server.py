@@ -38,15 +38,19 @@ def main():
                             if address in pending:
                                 raise ValueError("Current message is incomplete")
 
-                            size, filename = decode_message_start(payload)
-                            pending[address] = (size, filename, bytearray())
+                            size, filename, payload_size = decode_message_start(payload)
+                            if filename is not None:
+                                destination = os.path.join(config.RECEIVED_DIR, filename)
+                                if os.path.lexists(destination):
+                                    raise FileExistsError(f"Destination already exists: {filename}")
+                            pending[address] = (size, filename,payload_size, bytearray())
                         else:
                             if address not in pending:
                                 raise ValueError("Receive MESSAGE_START before DATA")
 
-                            size, filename, buffer = pending[address]
+                            size, filename,payload_size, buffer = pending[address]
                             remaining = size - len(buffer)
-                            expected_chunk_size = min(config.DEFAULT_PAYLOAD_SIZE_BYTES, remaining)
+                            expected_chunk_size = min(payload_size, remaining)
 
                             if len(payload) != expected_chunk_size:
                                 raise ValueError("Unexpected DATA payload size")

@@ -43,7 +43,10 @@ def main():
     parser.add_argument("--server-port", type=int, required=True)
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
+    parser.add_argument("--payload-size",type=int,default=config.DEFAULT_PAYLOAD_SIZE_BYTES)
     args = parser.parse_args()
+    if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
+        parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
     server = (args.server_ip,args.server_port)
@@ -77,7 +80,7 @@ def main():
                     print("Usage: text <message>, file <path> or exit")
                     continue
 
-                start_packet = encode_message_start(len(data), sequence, filename)
+                start_packet = encode_message_start(len(data), sequence, filename,payload_size=args.payload_size)
             except (OSError, ValueError) as exc:
                 print(f"Cannot send message: {exc}")
                 continue
@@ -88,7 +91,7 @@ def main():
                 raise SystemExit(f"Transfer failed for MESSAGE_START {sequence}")
             sequence += 1
 
-            payload_size = config.DEFAULT_PAYLOAD_SIZE_BYTES
+            payload_size = args.payload_size
             for offset in range(0, len(data), payload_size):
                 chunk = data[offset:offset + payload_size]
                 packet = encode_data_packet(chunk, sequence)
