@@ -5,24 +5,43 @@ from protocol import HEADER
 
 
 class NetworkEmulator:
-    def __init__(self, sock, side, drop_first):
+    def __init__(
+        self, sock, side, drop_first, *, drop_data_index=None, drop_ack_data_index=None
+    ):
         self.sock = sock
         self.side = side
         self.drop_once = {
             config.EMULATOR_PACKET_TYPES[name]: name for name in drop_first
         }
+        self.index_targets = {
+            config.PACKET_TYPE_DATA: drop_data_index,
+            config.PACKET_TYPE_ACK: drop_ack_data_index,
+        }
+        self.last_index_drop = {}
         self.lock = threading.Lock()
 
-    def sendto(self, packet, address):
+    def sendto(self, packet, address, *, data_index=None):
         packet_type, sequence, ack, _, _ = HEADER.unpack_from(packet)
+        is_ack = packet_type == config.PACKET_TYPE_ACK
+        packet_number = ack if is_ack else sequence
+        target = self.index_targets.get(packet_type)
+        key = (address, packet_type)
 
         with self.lock:
             dropped = self.drop_once.pop(packet_type, None)
+            if (
+                data_index is not None
+                and data_index == target
+                and packet_number > self.last_index_drop.get(key, config.NO_ACK_NUMBER)
+            ):
+                self.last_index_drop[key] = packet_number
+                dropped = "ack" if is_ack else "data"
 
         if dropped is not None:
+            index_detail = "" if data_index is None else f" data_index={data_index}"
             print(
                 f"[EMULATOR][{self.side}] DROP {dropped.upper()} "
-                f"seq={sequence} ack={ack}"
+                f"seq={sequence} ack={ack}{index_detail}"
             )
             return len(packet)
 

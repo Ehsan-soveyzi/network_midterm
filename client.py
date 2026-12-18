@@ -17,10 +17,12 @@ from protocol import (
 
 
 class ServerInbox:
-    def __init__(self, sock, server, drop_first=()):
+    def __init__(self, sock, server, drop_first=(), *, drop_data_index=None):
         self.sock = sock
         self.server = server
-        self.emulator = NetworkEmulator(sock, "client", drop_first)
+        self.emulator = NetworkEmulator(
+            sock, "client", drop_first, drop_data_index=drop_data_index
+        )
         self.ready = threading.Condition()
         self.stop = threading.Event()
         self.awaiting_ack = config.NO_ACK_NUMBER
@@ -90,13 +92,15 @@ class ServerInbox:
         with self.ready:
             return self.ready.wait_for(lambda: self.response_received, timeout_seconds)
 
-    def send_with_retry(self, packet, sequence, timeout_seconds, max_attempts):
+    def send_with_retry(
+        self, packet, sequence, timeout_seconds, max_attempts, *, data_index=None
+    ):
         with self.ready:
             self.awaiting_ack = sequence
             self.ack_received = False
 
         for attempt in range(1, max_attempts + 1):
-            self.emulator.sendto(packet, self.server)
+            self.emulator.sendto(packet, self.server, data_index=data_index)
             print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
 
             with self.ready:
@@ -119,7 +123,12 @@ def main():
     parser.add_argument(
         "--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[]
     )
+    parser.add_argument(
+        "--drop-data-index", type=int, help="Drop the first send of this DATA index in each message"
+    )
     args = parser.parse_args()
+    if args.drop_data_index is not None and args.drop_data_index < 1:
+        parser.error("--drop-data-index must be positive")
     if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
@@ -128,7 +137,7 @@ def main():
     timeout_seconds = args.timeout_ms / 1000
     
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock, ServerInbox(
-        sock, server, args.drop_first
+        sock, server, args.drop_first, drop_data_index=args.drop_data_index
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
@@ -186,14 +195,17 @@ def main():
 
             kind = config.MESSAGE_TYPE_TEXT if filename is None else config.MESSAGE_TYPE_FILE
             payload_size = args.payload_size
-            for offset in range(0, len(data), payload_size):
+            for data_index, offset in enumerate(
+                range(0, len(data), payload_size), start=1
+            ):
                 chunk = data[offset:offset + payload_size]
                 if offset + len(chunk) == len(data):
                     inbox.expect_response(sequence, kind, len(data))
 
                 packet = encode_data_packet(chunk, sequence)
                 if not inbox.send_with_retry(
-                    packet, sequence, timeout_seconds, args.max_attempts
+                    packet, sequence, timeout_seconds, args.max_attempts,
+                    data_index=data_index,
                 ):
                     raise SystemExit(f"Transfer failed for DATA {sequence}")
                 sequence += 1

@@ -49,10 +49,11 @@ def main():
     parser.add_argument("--port",type=int,required=True)
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
-    parser.add_argument(
-        "--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[]
-    )
+    parser.add_argument("--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[])
+    parser.add_argument("--drop-ack-data-index", type=int,)
     args = parser.parse_args()
+    if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
+        parser.error("--drop-ack-data-index must be positive")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
     timeout_seconds = args.timeout_ms / 1000
@@ -60,12 +61,14 @@ def main():
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
-        emulator = NetworkEmulator(sock, "server", args.drop_first)
+        emulator = NetworkEmulator(
+            sock, "server", args.drop_first, drop_ack_data_index=args.drop_ack_data_index
+        )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}
         next_response = {}
         print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
-        last_ack_by_client = {}
+        last_accepted = {}
         pending = {}
         closed_clients = set()
 
@@ -90,11 +93,14 @@ def main():
                         del responses[address]
                         print(f"RESPONSE {ack} acknowledged by {address}")
                     continue
-                last_ack = last_ack_by_client.get(address, config.NO_ACK_NUMBER)
+                last_ack, last_data_index = last_accepted.get(
+                    address, (config.NO_ACK_NUMBER, None)
+                )
 
                 try:
                     packet_type, sequence, payload = decode_transfer_packet(data)
                     if sequence == last_ack + 1:
+                        data_index = None
                         if address in closed_clients:
                             raise ValueError("Connection is already closed")
                         if address in responses:
@@ -131,6 +137,7 @@ def main():
                             if len(payload) != expected_chunk_size:
                                 raise ValueError("Unexpected DATA payload size")
 
+                            data_index = len(buffer) // payload_size + 1
                             if len(payload) < remaining:
                                 buffer.extend(payload)
                             else:
@@ -155,15 +162,17 @@ def main():
                                 responses[address] = (response_sequence, reply, 0, 0.0)
                                 next_response[address] = response_sequence + 1
                                 del pending[address]
-                        last_ack = sequence
-                        last_ack_by_client[address] = last_ack
+                        last_ack, last_data_index = sequence, data_index
+                        last_accepted[address] = (last_ack, last_data_index)
                     else:
                         print(f"Ignored packet {sequence}, last accepted: {last_ack}")
                 except (ValueError,OSError) as exc:
                     print(f"Discarded packet: {exc}")
 
                 if last_ack != config.NO_ACK_NUMBER:
-                    emulator.sendto(encode_ack_packet(last_ack), address)
+                    emulator.sendto(
+                        encode_ack_packet(last_ack), address, data_index=last_data_index
+                    )
         except KeyboardInterrupt:
             print("\nServer stopped.")
 
