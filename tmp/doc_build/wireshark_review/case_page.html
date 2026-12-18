@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<style>
+@page { size: 595.32pt 841.92pt; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 10pt/1.48 Tahoma, sans-serif; color: #26323a; }
+header, footer { position: absolute; color: #5f6976; font-size: 8pt; }
+header { top: 18.4pt; right: 51pt; }
+footer { bottom: 18.4pt; width: 100%; text-align: center; }
+main { margin: 48pt 51pt 45pt; }
+h1 { margin: 0 0 9pt; }
+h2 { margin: 9pt 0 3pt; }
+p { margin: 0 0 6pt; }
+.filter { text-align: center; font-family: Consolas, monospace; }
+table { border-collapse: collapse; width: 100%; margin: 0 0 6pt; break-inside: avoid; font-size: 8.5pt; }
+th, td { padding: 3pt 5pt; border: 0.5pt solid #536777; text-align: center; }
+th { background: #1f4e79; color: white; }
+td:last-child { text-align: right; }
+tr:nth-child(even) td { background: #f4f7fa; }
+</style>
+<header>گزارش پروژه میان‌ترم شبکه &nbsp; | &nbsp; <bdi dir="ltr">Reliable UDP</bdi></header>
+<footer>صفحه <bdi dir="ltr">16</bdi></footer>
+<main><h1 style="color:#1F4E79;font-size:16.0pt;font-weight:bold;">تحلیل دو سناریوی خطادار در <bdi dir="ltr">Wireshark</bdi></h1>
+<p style="color:#26323A;font-size:10.0pt;">در هر دو ضبط، یک متن ۴۰۰ بایتی با حداکثر ۶۴ بایت داده در هر بسته ارسال شد. چون آغاز اتصال و مشخصات پیام به‌ترتیب شماره‌های توالی ۱ و ۲ را دارند، سومین بستهٔ داده با <bdi dir="ltr">seq=5</bdi> مشخص می‌شود. زمان‌های هر جدول نسبت به اولین ارسال همان بسته‌اند.</p>
+<h2 style="color:#2A7F72;font-size:12.5pt;font-weight:bold;">سناریوی ۴. حذف تأیید سومین بستهٔ داده</h2>
+<p style="color:#26323A;font-size:10.0pt;">فیلتر جریان ثبت‌شده در فایل <bdi dir="ltr">scenario_4.pcapng</bdi></p>
+<p class="filter" style="color:#1F4E79;font-size:10.5pt;font-weight:bold;"><bdi dir="ltr">udp.port == 5000 &amp;&amp; udp.port == 55535</bdi></p>
+<table><colgroup><col style="width:9%"><col style="width:15%"><col style="width:24%"><col></colgroup>
+<tr><th>فریم</th><th>زمان (ms)</th><th>نوع و شماره</th><th>مشاهده</th></tr>
+<tr><td><bdi dir="ltr">47</bdi></td><td><bdi dir="ltr">0.000</bdi></td><td><bdi dir="ltr">DATA seq=5</bdi></td><td>ارسال اول. تأیید این ارسال در ضبط دیده نمی‌شود.</td></tr>
+<tr><td><bdi dir="ltr">48</bdi></td><td><bdi dir="ltr">515.151</bdi></td><td><bdi dir="ltr">DATA seq=5</bdi></td><td>ارسال مجدد همان بسته پس از پایان مهلت انتظار.</td></tr>
+<tr><td><bdi dir="ltr">49</bdi></td><td><bdi dir="ltr">515.680</bdi></td><td><bdi dir="ltr">ACK ack=5</bdi></td><td>تأیید بسته پس از ارسال مجدد.</td></tr>
+<tr><td><bdi dir="ltr">58</bdi></td><td><bdi dir="ltr">518.274</bdi></td><td><bdi dir="ltr">RESPONSE ack=9</bdi></td><td>سرور دریافت ۴۰۰ بایت را اعلام می‌کند.</td></tr>
+</table>
+<p style="color:#26323A;font-size:10.0pt;">محتوای فریم‌های ۴۷ و ۴۸ کاملاً یکسان است. طبق رفتار گیرنده در <bdi dir="ltr">server.py</bdi>، نسخهٔ دوم به‌عنوان بستهٔ تکراری شناخته می‌شود و گیرنده، بدون افزودن دوبارهٔ داده به پیام، <bdi dir="ltr">ACK=5</bdi> را می‌فرستد.</p>
+<h2 style="color:#2A7F72;font-size:12.5pt;font-weight:bold;">سناریوی ۸. خرابی سومین بستهٔ داده</h2>
+<p style="color:#26323A;font-size:10.0pt;">فیلتر جریان ثبت‌شده در فایل <bdi dir="ltr">scenario_8.pcapng</bdi></p>
+<p class="filter" style="color:#1F4E79;font-size:10.5pt;font-weight:bold;"><bdi dir="ltr">udp.port == 5000 &amp;&amp; udp.port == 49211</bdi></p>
+<table><colgroup><col style="width:9%"><col style="width:15%"><col style="width:24%"><col></colgroup>
+<tr><th>فریم</th><th>زمان (ms)</th><th>نوع و شماره</th><th>مشاهده</th></tr>
+<tr><td><bdi dir="ltr">189</bdi></td><td><bdi dir="ltr">0.000</bdi></td><td><bdi dir="ltr">DATA seq=5</bdi></td><td>بسته با دادهٔ خراب به گیرنده می‌رسد.</td></tr>
+<tr><td><bdi dir="ltr">190</bdi></td><td><bdi dir="ltr">0.425</bdi></td><td><bdi dir="ltr">ACK ack=4</bdi></td><td>گیرنده تأیید آخرین بستهٔ پذیرفته‌شده را تکرار می‌کند.</td></tr>
+<tr><td><bdi dir="ltr">191</bdi></td><td><bdi dir="ltr">501.045</bdi></td><td><bdi dir="ltr">DATA seq=5</bdi></td><td>فرستنده پس از پایان مهلت انتظار نسخهٔ سالم را می‌فرستد.</td></tr>
+<tr><td><bdi dir="ltr">192</bdi></td><td><bdi dir="ltr">501.385</bdi></td><td><bdi dir="ltr">ACK ack=5</bdi></td><td>گیرنده نسخهٔ سالم را تأیید می‌کند.</td></tr>
+<tr><td><bdi dir="ltr">201</bdi></td><td><bdi dir="ltr">503.846</bdi></td><td><bdi dir="ltr">RESPONSE ack=9</bdi></td><td>سرور دریافت ۴۰۰ بایت را اعلام می‌کند.</td></tr>
+</table>
+<p style="color:#26323A;font-size:10.0pt;">آخرین بایت داده در فریم ۱۸۹ از <bdi dir="ltr">0x78</bdi> به <bdi dir="ltr">0x79</bdi> تغییر کرده است. مقدار ثبت‌شدهٔ <bdi dir="ltr">Checksum</bdi> در سربرگ <bdi dir="ltr">RUDP</bdi> برابر <bdi dir="ltr">0xF0AA</bdi> است، اما مقدار محاسبه‌شده از فریم خراب <bdi dir="ltr">0xF0A9</bdi> است. گیرنده بسته را رد می‌کند و <bdi dir="ltr">ACK=4</bdi> مهلت انتظار فرستنده برای <bdi dir="ltr">ACK=5</bdi> را پایان نمی‌دهد.</p>
+<p style="color:#1F4E79;font-size:9.5pt;font-weight:bold;">در هر دو ضبط، انتقال پس از یک ارسال مجدد کامل شد. در سناریوی ۴ گیرنده نسخهٔ دوم را تکراری تشخیص داد و در سناریوی ۸ نسخهٔ سالم را پس از رد نسخهٔ خراب پذیرفت.</p></main></html>
