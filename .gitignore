@@ -1,2 +1,4 @@
 __pycache__/
 received/
+/client.log
+/server.log

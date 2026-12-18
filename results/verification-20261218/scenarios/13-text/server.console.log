@@ -1,0 +1,11 @@
+2026-12-18 16:57:59.694 [SERVER] INFO LISTENING on 127.0.0.1:55135
+2026-12-18 16:57:59.819 [SERVER] INFO RX type=OPEN seq=1 ack=0 payload_bytes=0 peer=127.0.0.1:64875
+2026-12-18 16:57:59.819 [SERVER] INFO CONNECTION_OPEN peer=127.0.0.1:64875
+2026-12-18 16:57:59.819 [SERVER] INFO TX type=ACK seq=1 ack=1 payload_bytes=0 peer=127.0.0.1:64875
+2026-12-18 16:57:59.820 [SERVER] INFO RX type=MESSAGE-START seq=2 ack=0 payload_bytes=7 peer=127.0.0.1:64875
+2026-12-18 16:57:59.820 [SERVER] INFO TX type=ACK seq=2 ack=2 payload_bytes=0 peer=127.0.0.1:64875
+2026-12-18 16:57:59.822 [SERVER] INFO RX type=DATA seq=3 ack=0 payload_bytes=64 peer=127.0.0.1:64875
+2026-12-18 16:57:59.822 [SERVER] INFO TX type=ACK seq=3 ack=3 payload_bytes=0 data_index=1 peer=127.0.0.1:64875
+2026-12-18 16:57:59.823 [SERVER] INFO RX type=DATA seq=4 ack=0 payload_bytes=64 peer=127.0.0.1:64875
+2026-12-18 16:57:59.824 [SERVER] INFO TX type=ACK seq=4 ack=4 payload_bytes=0 data_index=2 peer=127.0.0.1:64875
+2026-12-18 16:57:59.824 [SERVER] INFO [EMULATOR] OUTAGE_START after_data_index=2 permanent

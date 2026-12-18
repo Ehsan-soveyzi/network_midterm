@@ -1,0 +1,9 @@
+# Recorded input: text, 400 bytes
+# Text: ('text ' + ('x' * 400))
+# File: file results\verification-20261218\inputs\test.csv
+
+# Server
+python server.py --port 5000 --log-file replay-12-text-server.log --outage-after-data-index 2 --outage-ms 1500
+
+# Client
+@(('text ' + ('x' * 400)), 'exit') | python client.py --server-ip 127.0.0.1 --server-port 5000 --log-file replay-12-text-client.log --payload-size 64 --outage-after-data-index 2 --outage-ms 1500

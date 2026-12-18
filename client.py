@@ -2,15 +2,17 @@ import argparse
 import os
 import socket
 import threading
+import time
 
 import config
 from emulator import (
     NetworkEmulator,
     add_outage_arguments,
-    add_random_loss_arguments,
+    add_random_fault_arguments,
     outage_options,
-    random_loss_options,
+    random_fault_options,
 )
+from event_log import configure_logging, log_received, logger, packet_summary
 from protocol import (
     decode_ack_packet,
     decode_response_packet,
@@ -30,6 +32,9 @@ class ServerInbox:
         outage_after_data_index=None, outage_ms=config.DEFAULT_OUTAGE_MS,
         outage_permanent=False,
         loss_percent=config.DEFAULT_LOSS_PERCENT, seed=None,
+        corrupt_percent=config.DEFAULT_FAULT_PERCENT,
+        delay_percent=config.DEFAULT_FAULT_PERCENT,
+        duplicate_percent=config.DEFAULT_FAULT_PERCENT,
     ):
         self.sock = sock
         self.server = server
@@ -41,6 +46,8 @@ class ServerInbox:
             outage_after_data_index=outage_after_data_index, outage_ms=outage_ms,
             outage_permanent=outage_permanent,
             loss_percent=loss_percent, seed=seed,
+            corrupt_percent=corrupt_percent, delay_percent=delay_percent,
+            duplicate_percent=duplicate_percent,
         )
         self.ready = threading.Condition()
         self.stop = threading.Event()
@@ -73,7 +80,9 @@ class ServerInbox:
             except (socket.timeout, ConnectionResetError):
                 continue
 
+            log_received(reply, address)
             if address != self.server:
+                logger.warning("REJECTED peer=%s:%d reason=unexpected peer", *address)
                 continue
 
             try:
@@ -84,13 +93,17 @@ class ServerInbox:
                 with self.ready:
                     if ack == self.awaiting_ack:
                         self.emulator.acknowledge_data(self.awaiting_data_index)
-                        self.ack_received = True
-                        self.ready.notify_all()
+                        if not self.ack_received:
+                            self.ack_received = True
+                            self.ready.notify_all()
+                            continue
+                    logger.info("IGNORED_ACK ack=%d expected=%d", ack, self.awaiting_ack)
 
     def receive_response(self, reply):
         try:
             sequence, request, kind, size = decode_response_packet(reply)
-        except ValueError:
+        except ValueError as exc:
+            logger.warning("REJECTED %s reason=%s", packet_summary(reply), exc)
             return
 
         with self.ready:
@@ -106,8 +119,11 @@ class ServerInbox:
                     self.ack_received = True
 
                 self.ready.notify_all()
-            elif self.last_response != config.NO_ACK_NUMBER:
-                self.emulator.sendto(encode_ack_packet(self.last_response), self.server)
+            else:
+                event = "DUPLICATE" if sequence <= self.last_response else "UNEXPECTED"
+                logger.info("%s type=RESPONSE seq=%d ack=%d", event, sequence, request)
+                if self.last_response != config.NO_ACK_NUMBER:
+                    self.emulator.sendto(encode_ack_packet(self.last_response), self.server)
 
     def expect_response(self, request, kind, size):
         with self.ready:
@@ -126,24 +142,34 @@ class ServerInbox:
             self.awaiting_data_index = data_index
             self.ack_received = False
 
+        detail = packet_summary(packet)
         for attempt in range(1, max_attempts + 1):
+            logger.info("ATTEMPT %s attempt=%d/%d", detail, attempt, max_attempts)
             self.emulator.sendto(packet, self.server, data_index=data_index)
-            print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
 
             with self.ready:
                 if self.ready.wait_for(lambda: self.ack_received, timeout_seconds):
-                    print(f"ACK {sequence} received")
+                    logger.info("CONFIRMED %s", detail)
                     return True
 
-            print(f"Timeout waiting for ACK {sequence}")
+            logger.warning("TIMEOUT %s waiting_for=ACK attempt=%d", detail, attempt)
 
         return False
+
+
+def fail_transfer(message_type, size, started, reason):
+    logger.error(
+        "TRANSFER_FAILED kind=%s bytes=%d elapsed_ms=%.3f reason=%s",
+        message_type.upper(), size, (time.monotonic() - started) * 1000, reason,
+    )
+    raise SystemExit(1)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--server-ip", required=True)
     parser.add_argument("--server-port", type=int, required=True)
+    parser.add_argument("--log-file", default=config.CLIENT_LOG_FILE, help="Client log file path")
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--payload-size",type=int,default=config.DEFAULT_PAYLOAD_SIZE_BYTES)
@@ -174,10 +200,10 @@ def main():
         help="Delay in milliseconds for the selected DATA packet",
     )
     add_outage_arguments(parser)
-    add_random_loss_arguments(parser)
+    add_random_fault_arguments(parser)
     args = parser.parse_args()
     outage = outage_options(parser, args)
-    random_loss = random_loss_options(parser, args)
+    random_faults = random_fault_options(parser, args)
     if args.drop_data_index is not None and args.drop_data_index < 1:
         parser.error("--drop-data-index must be positive")
     if args.drop_data_count < 0:
@@ -194,7 +220,15 @@ def main():
         parser.error("--payload-size must be between 64 and 1024 bytes")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
-    server = (socket.gethostbyname(args.server_ip), args.server_port)
+    try:
+        configure_logging("CLIENT", args.log_file)
+    except OSError as exc:
+        parser.exit(2, f"Cannot open log file: {exc}\n")
+    try:
+        server = (socket.gethostbyname(args.server_ip), args.server_port)
+    except OSError as exc:
+        logger.error("CONNECTION_FAILED reason=%s", exc)
+        raise SystemExit(1) from exc
     timeout_seconds = args.timeout_ms / 1000
     
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock, ServerInbox(
@@ -203,12 +237,14 @@ def main():
         corrupt_data_index=args.corrupt_data_index,
         delay_data_index=args.delay_data_index, delay_ms=args.delay_ms,
         **outage,
-        **random_loss,
+        **random_faults,
     ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
         if not inbox.send_with_retry(open_packet, sequence, timeout_seconds, args.max_attempts):
-            raise SystemExit("Failed to open connection")
+            logger.error("CONNECTION_FAILED peer=%s:%d reason=OPEN not acknowledged", *server)
+            raise SystemExit(1)
+        logger.info("CONNECTION_OPEN peer=%s:%d", *server)
 
         sequence += 1
         while True:
@@ -222,7 +258,9 @@ def main():
                 if not inbox.send_with_retry(
                     close_packet, sequence, timeout_seconds, args.max_attempts
                 ):
-                    raise SystemExit("Failed to close connection")
+                    logger.error("CONNECTION_FAILED peer=%s:%d reason=CLOSE not acknowledged", *server)
+                    raise SystemExit(1)
+                logger.info("CONNECTION_CLOSED peer=%s:%d", *server)
                 break
             
             command, _, argument = line.partition(" ")
@@ -250,13 +288,19 @@ def main():
                     len(data), sequence, filename, payload_size=args.payload_size
                 )
             except (OSError, ValueError) as exc:
-                print(f"Cannot send message: {exc}")
+                logger.warning("TRANSFER_REJECTED reason=%s", exc)
                 continue
-            
+
+            message_type = "text" if filename is None else "file"
+            started = time.monotonic()
+            logger.info(
+                "TRANSFER_START kind=%s bytes=%d payload_size=%d",
+                message_type.upper(), len(data), args.payload_size,
+            )
             if not inbox.send_with_retry(
                 start_packet, sequence, timeout_seconds, args.max_attempts
             ):
-                raise SystemExit(f"Transfer failed for MESSAGE_START {sequence}")
+                fail_transfer(message_type, len(data), started, f"MESSAGE_START {sequence} not acknowledged")
             sequence += 1
 
             kind = config.MESSAGE_TYPE_TEXT if filename is None else config.MESSAGE_TYPE_FILE
@@ -273,14 +317,17 @@ def main():
                     packet, sequence, timeout_seconds, args.max_attempts,
                     data_index=data_index,
                 ):
-                    raise SystemExit(f"Transfer failed for DATA {sequence}")
+                    fail_transfer(message_type, len(data), started, f"DATA {sequence} not acknowledged")
                 sequence += 1
 
             if not inbox.wait_for_response(timeout_seconds * (args.max_attempts + 1)):
-                raise SystemExit("Server response timed out")
+                fail_transfer(message_type, len(data), started, "Server response timed out")
 
-            message_type = "text" if filename is None else "file"
-            print(f"Server received {message_type} ({len(data)} bytes)")
+            logger.info(
+                "TRANSFER_SUCCESS kind=%s bytes=%d elapsed_ms=%.3f | Server received %s (%d bytes)",
+                message_type.upper(), len(data), (time.monotonic() - started) * 1000,
+                message_type, len(data),
+            )
 
 
 if __name__ == "__main__":

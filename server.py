@@ -7,10 +7,11 @@ import config
 from emulator import (
     NetworkEmulator,
     add_outage_arguments,
-    add_random_loss_arguments,
+    add_random_fault_arguments,
     outage_options,
-    random_loss_options,
+    random_fault_options,
 )
+from event_log import configure_logging, log_received, logger, packet_summary
 from protocol import (
     decode_ack_packet,
     decode_message_start,
@@ -27,14 +28,21 @@ def retry_responses(emulator, responses, closed_clients, timeout_seconds, max_at
         if now < deadline:
             continue
 
+        if attempts:
+            logger.warning(
+                "TIMEOUT type=RESPONSE seq=%d waiting_for=ACK attempt=%d", sequence, attempts
+            )
         if attempts >= max_attempts:
             del responses[address]
             closed_clients.add(address)
-            print(f"Response {sequence} failed for {address}")
+            logger.error(
+                "TRANSFER_FAILED type=RESPONSE seq=%d peer=%s:%d reason=retry limit",
+                sequence, *address,
+            )
             continue
 
+        logger.info("ATTEMPT %s attempt=%d/%d", packet_summary(packet), attempts + 1, max_attempts)
         emulator.sendto(packet, address)
-        print(f"Sent RESPONSE {sequence}, attempt {attempts + 1}/{max_attempts}")
         responses[address] = (
             sequence, packet, attempts + 1, time.monotonic() + timeout_seconds
         )
@@ -53,6 +61,7 @@ def save_received_file(filename, data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port",type=int,required=True)
+    parser.add_argument("--log-file", default=config.SERVER_LOG_FILE, help="Server log file path")
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[])
@@ -74,10 +83,10 @@ def main():
         help="Delay in milliseconds for the selected ACK",
     )
     add_outage_arguments(parser)
-    add_random_loss_arguments(parser)
+    add_random_fault_arguments(parser)
     args = parser.parse_args()
     outage = outage_options(parser, args)
-    random_loss = random_loss_options(parser, args)
+    random_faults = random_fault_options(parser, args)
     if args.drop_ack_data_index is not None and args.drop_ack_data_index < 1:
         parser.error("--drop-ack-data-index must be positive")
     if args.duplicate_ack_data_index is not None and args.duplicate_ack_data_index < 1:
@@ -90,6 +99,10 @@ def main():
         parser.error("--delay-ms must be nonnegative")
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
+    try:
+        configure_logging("SERVER", args.log_file)
+    except OSError as exc:
+        parser.exit(2, f"Cannot open log file: {exc}\n")
     timeout_seconds = args.timeout_ms / 1000
     os.makedirs(config.RECEIVED_DIR, exist_ok=True)
     
@@ -101,12 +114,12 @@ def main():
             corrupt_ack_data_index=args.corrupt_ack_data_index,
             delay_ack_data_index=args.delay_ack_data_index, delay_ms=args.delay_ms,
             **outage,
-            **random_loss,
+            **random_faults,
         )
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}
         next_response = {}
-        print(f"Listening on {config.LOOPBACK_IP}:{args.port}")
+        logger.info("LISTENING on %s:%d", config.LOOPBACK_IP, args.port)
         last_accepted = {}
         pending = {}
         closed_clients = set()
@@ -123,6 +136,7 @@ def main():
                 except (socket.timeout, ConnectionResetError):
                     continue
 
+                log_received(data, address)
                 try:
                     ack = decode_ack_packet(data)
                 except ValueError:
@@ -131,7 +145,9 @@ def main():
                     response = responses.get(address)
                     if response is not None and ack == response[0]:
                         del responses[address]
-                        print(f"RESPONSE {ack} acknowledged by {address}")
+                        logger.info("TRANSFER_SUCCESS type=RESPONSE ack=%d peer=%s:%d", ack, *address)
+                    else:
+                        logger.info("IGNORED_ACK ack=%d peer=%s:%d", ack, *address)
                     continue
                 last_ack, last_data_index = last_accepted.get(
                     address, (config.NO_ACK_NUMBER, None)
@@ -148,14 +164,14 @@ def main():
                         if packet_type == config.PACKET_TYPE_OPEN:
                             if last_ack != config.NO_ACK_NUMBER:
                                 raise ValueError("Connection is already open")
-                            print(f"Connection opened from {address}")
+                            logger.info("CONNECTION_OPEN peer=%s:%d", *address)
                         elif last_ack == config.NO_ACK_NUMBER:
                             raise ValueError("Receive OPEN before transferring a message")
                         elif packet_type == config.PACKET_TYPE_CLOSE:
                             if address in pending:
                                 raise ValueError("Current message is incomplete")
                             closed_clients.add(address)
-                            print(f"Connection closed from {address}")
+                            logger.info("CONNECTION_CLOSED peer=%s:%d", *address)
                         elif packet_type == config.PACKET_TYPE_MESSAGE_START:
                             if address in pending:
                                 raise ValueError("Current message is incomplete")
@@ -166,6 +182,10 @@ def main():
                                 if os.path.lexists(destination):
                                     raise FileExistsError(f"Destination already exists: {filename}")
                             pending[address] = (size, filename,payload_size, bytearray())
+                            logger.info(
+                                "TRANSFER_START kind=%s bytes=%d payload_size=%d peer=%s:%d",
+                                "TEXT" if filename is None else "FILE", size, payload_size, *address,
+                            )
                         else:
                             if address not in pending:
                                 raise ValueError("Receive MESSAGE_START before DATA")
@@ -188,7 +208,11 @@ def main():
                                     print(f"{address[0]}:{address[1]} > {message}")
                                 else:
                                     save_received_file(filename, complete)
-                                    print(f"Saved {filename} ({size} bytes)")
+                                    logger.info("FILE_SAVED name=%r bytes=%d", filename, size)
+                                logger.info(
+                                    "TRANSFER_DELIVERED kind=%s bytes=%d request_seq=%d peer=%s:%d",
+                                    "TEXT" if filename is None else "FILE", size, sequence, *address,
+                                )
                                 response_sequence = next_response.get(
                                     address, config.INITIAL_SEQUENCE_NUMBER
                                 )
@@ -205,16 +229,17 @@ def main():
                         last_ack, last_data_index = sequence, data_index
                         last_accepted[address] = (last_ack, last_data_index)
                     else:
-                        print(f"Ignored packet {sequence}, last accepted: {last_ack}")
+                        event = "DUPLICATE" if sequence <= last_ack else "OUT_OF_ORDER"
+                        logger.info("%s %s last_accepted=%d", event, packet_summary(data), last_ack)
                 except (ValueError,OSError) as exc:
-                    print(f"Discarded packet: {exc}")
+                    logger.warning("REJECTED %s reason=%s", packet_summary(data), exc)
 
                 if last_ack != config.NO_ACK_NUMBER:
                     emulator.sendto(
                         encode_ack_packet(last_ack), address, data_index=last_data_index
                     )
         except KeyboardInterrupt:
-            print("\nServer stopped.")
+            logger.info("SERVER_STOPPED")
 
 
 if __name__ == "__main__":

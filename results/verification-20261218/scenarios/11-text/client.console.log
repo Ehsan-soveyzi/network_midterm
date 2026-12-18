@@ -1,0 +1,30 @@
+# Server peer displayed as 127.0.0.1:5000 (recorded port: 55131)
+2026-12-18 16:57:58.348 [CLIENT] INFO [EMULATOR] DROP type=OPEN seq=1 ack=0 payload_bytes=0
+2026-12-18 16:57:58.858 [CLIENT] WARNING TIMEOUT type=OPEN seq=1 ack=0 payload_bytes=0 waiting_for=ACK attempt=1
+2026-12-18 16:57:58.859 [CLIENT] INFO TX type=OPEN seq=1 ack=0 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.859 [CLIENT] INFO RX type=ACK seq=1 ack=1 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.860 [CLIENT] INFO CONNECTION_OPEN peer=127.0.0.1:5000
+2026-12-18 16:57:58.862 [CLIENT] INFO TX type=MESSAGE-START seq=2 ack=0 payload_bytes=7 peer=127.0.0.1:5000
+2026-12-18 16:57:58.863 [CLIENT] INFO RX type=ACK seq=2 ack=2 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.863 [CLIENT] INFO TX type=DATA seq=3 ack=0 payload_bytes=64 data_index=1 peer=127.0.0.1:5000
+2026-12-18 16:57:58.864 [CLIENT] INFO RX type=ACK seq=3 ack=3 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.865 [CLIENT] INFO TX type=DATA seq=4 ack=0 payload_bytes=64 data_index=2 peer=127.0.0.1:5000
+2026-12-18 16:57:58.865 [CLIENT] INFO RX type=ACK seq=4 ack=4 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.866 [CLIENT] INFO TX type=DATA seq=5 ack=0 payload_bytes=64 data_index=3 peer=127.0.0.1:5000
+2026-12-18 16:57:58.866 [CLIENT] INFO RX type=ACK seq=5 ack=5 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.868 [CLIENT] INFO TX type=DATA seq=6 ack=0 payload_bytes=64 data_index=4 peer=127.0.0.1:5000
+2026-12-18 16:57:58.868 [CLIENT] INFO RX type=ACK seq=6 ack=6 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.869 [CLIENT] INFO TX type=DATA seq=7 ack=0 payload_bytes=64 data_index=5 peer=127.0.0.1:5000
+2026-12-18 16:57:58.869 [CLIENT] INFO RX type=ACK seq=7 ack=7 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.870 [CLIENT] INFO TX type=DATA seq=8 ack=0 payload_bytes=64 data_index=6 peer=127.0.0.1:5000
+2026-12-18 16:57:58.870 [CLIENT] INFO RX type=ACK seq=8 ack=8 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.870 [CLIENT] INFO TX type=DATA seq=9 ack=0 payload_bytes=16 data_index=7 peer=127.0.0.1:5000
+2026-12-18 16:57:58.871 [CLIENT] INFO RX type=ACK seq=9 ack=9 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.871 [CLIENT] INFO RX type=RESPONSE seq=1 ack=9 payload_bytes=5 peer=127.0.0.1:5000
+2026-12-18 16:57:58.871 [CLIENT] INFO TX type=ACK seq=1 ack=1 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:58.871 [CLIENT] INFO TRANSFER_SUCCESS kind=TEXT bytes=400 elapsed_ms=8.990 | Server received text (400 bytes)
+2026-12-18 16:57:58.871 [CLIENT] INFO [EMULATOR] DROP type=CLOSE seq=10 ack=0 payload_bytes=0
+2026-12-18 16:57:59.372 [CLIENT] WARNING TIMEOUT type=CLOSE seq=10 ack=0 payload_bytes=0 waiting_for=ACK attempt=1
+2026-12-18 16:57:59.375 [CLIENT] INFO TX type=CLOSE seq=10 ack=0 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:59.376 [CLIENT] INFO RX type=ACK seq=10 ack=10 payload_bytes=0 peer=127.0.0.1:5000
+2026-12-18 16:57:59.379 [CLIENT] INFO CONNECTION_CLOSED peer=127.0.0.1:5000

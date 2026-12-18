@@ -1,0 +1,28 @@
+2026-12-18 16:57:57.195 [SERVER] INFO LISTENING on 127.0.0.1:55123
+2026-12-18 16:57:57.329 [SERVER] INFO RX type=OPEN seq=1 ack=0 payload_bytes=0 peer=127.0.0.1:55151
+2026-12-18 16:57:57.330 [SERVER] INFO CONNECTION_OPEN peer=127.0.0.1:55151
+2026-12-18 16:57:57.330 [SERVER] INFO TX type=ACK seq=1 ack=1 payload_bytes=0 peer=127.0.0.1:55151
+2026-12-18 16:57:57.331 [SERVER] INFO RX type=MESSAGE-START seq=2 ack=0 payload_bytes=7 peer=127.0.0.1:55151
+2026-12-18 16:57:57.332 [SERVER] INFO TX type=ACK seq=2 ack=2 payload_bytes=0 peer=127.0.0.1:55151
+2026-12-18 16:57:57.334 [SERVER] INFO RX type=DATA seq=3 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.334 [SERVER] INFO TX type=ACK seq=3 ack=3 payload_bytes=0 data_index=1 peer=127.0.0.1:55151
+2026-12-18 16:57:57.335 [SERVER] INFO RX type=DATA seq=4 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.335 [SERVER] INFO TX type=ACK seq=4 ack=4 payload_bytes=0 data_index=2 peer=127.0.0.1:55151
+2026-12-18 16:57:57.335 [SERVER] INFO TX type=ACK seq=4 ack=4 payload_bytes=0 data_index=2 peer=127.0.0.1:55151
+2026-12-18 16:57:57.335 [SERVER] INFO [EMULATOR] DUPLICATE type=ACK seq=4 ack=4 payload_bytes=0 data_index=2
+2026-12-18 16:57:57.336 [SERVER] INFO RX type=DATA seq=5 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.336 [SERVER] INFO TX type=ACK seq=5 ack=5 payload_bytes=0 data_index=3 peer=127.0.0.1:55151
+2026-12-18 16:57:57.337 [SERVER] INFO RX type=DATA seq=6 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.337 [SERVER] INFO TX type=ACK seq=6 ack=6 payload_bytes=0 data_index=4 peer=127.0.0.1:55151
+2026-12-18 16:57:57.337 [SERVER] INFO RX type=DATA seq=7 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.338 [SERVER] INFO TX type=ACK seq=7 ack=7 payload_bytes=0 data_index=5 peer=127.0.0.1:55151
+2026-12-18 16:57:57.338 [SERVER] INFO RX type=DATA seq=8 ack=0 payload_bytes=64 peer=127.0.0.1:55151
+2026-12-18 16:57:57.338 [SERVER] INFO TX type=ACK seq=8 ack=8 payload_bytes=0 data_index=6 peer=127.0.0.1:55151
+2026-12-18 16:57:57.339 [SERVER] INFO RX type=DATA seq=9 ack=0 payload_bytes=16 peer=127.0.0.1:55151
+2026-12-18 16:57:57.339 [SERVER] INFO TX type=ACK seq=9 ack=9 payload_bytes=0 data_index=7 peer=127.0.0.1:55151
+2026-12-18 16:57:57.339 [SERVER] INFO TX type=RESPONSE seq=1 ack=9 payload_bytes=5 peer=127.0.0.1:55151
+2026-12-18 16:57:57.339 [SERVER] INFO RX type=ACK seq=1 ack=1 payload_bytes=0 peer=127.0.0.1:55151
+2026-12-18 16:57:57.339 [SERVER] INFO TRANSFER_SUCCESS type=RESPONSE ack=1 peer=127.0.0.1:55151
+2026-12-18 16:57:57.340 [SERVER] INFO RX type=CLOSE seq=10 ack=0 payload_bytes=0 peer=127.0.0.1:55151
+2026-12-18 16:57:57.340 [SERVER] INFO CONNECTION_CLOSED peer=127.0.0.1:55151
+2026-12-18 16:57:57.340 [SERVER] INFO TX type=ACK seq=10 ack=10 payload_bytes=0 peer=127.0.0.1:55151

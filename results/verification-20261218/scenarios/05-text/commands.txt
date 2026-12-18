@@ -1,0 +1,9 @@
+# Recorded input: text, 400 bytes
+# Text: ('text ' + ('x' * 400))
+# File: file results\verification-20261218\inputs\test.csv
+
+# Server
+python server.py --port 5000 --log-file replay-05-text-server.log
+
+# Client
+@(('text ' + ('x' * 400)), 'exit') | python client.py --server-ip 127.0.0.1 --server-port 5000 --log-file replay-05-text-client.log --payload-size 64 --drop-data-index 3 --drop-data-count 3

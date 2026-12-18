@@ -1,0 +1,8 @@
+# Recorded input: file, 1048576 bytes
+# File: file results\verification-20261218\inputs\large\test.csv
+
+# Server
+python server.py --port 5000 --log-file replay-loss-05-seed-31-7-server.log --loss-percent 5 --seed 7
+
+# Client
+@('file results\verification-20261218\inputs\large\test.csv', 'exit') | python client.py --server-ip 127.0.0.1 --server-port 5000 --log-file replay-loss-05-seed-31-7-client.log --payload-size 1024 --loss-percent 5 --seed 31

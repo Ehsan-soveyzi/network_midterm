@@ -1,0 +1,9 @@
+# Recorded input: text, 640 bytes
+# Text: ('text ' + ('x' * 640))
+# File: file results\verification-20261218\inputs\seeded\test.csv
+
+# Server
+python server.py --port 5000 --log-file replay-14-text-server.log --loss-percent 10 --seed 7
+
+# Client
+@(('text ' + ('x' * 640)), 'exit') | python client.py --server-ip 127.0.0.1 --server-port 5000 --log-file replay-14-text-client.log --payload-size 64 --loss-percent 10 --seed 31
