@@ -4,6 +4,7 @@ import socket
 import time
 
 import config
+from emulator import NetworkEmulator
 from protocol import (
     decode_ack_packet,
     decode_message_start,
@@ -13,7 +14,7 @@ from protocol import (
 )
 
 
-def retry_responses(sock, responses, closed_clients, timeout_seconds, max_attempts):
+def retry_responses(emulator, responses, closed_clients, timeout_seconds, max_attempts):
     now = time.monotonic()
 
     for address, (sequence, packet, attempts, deadline) in list(responses.items()):
@@ -26,7 +27,7 @@ def retry_responses(sock, responses, closed_clients, timeout_seconds, max_attemp
             print(f"Response {sequence} failed for {address}")
             continue
 
-        sock.sendto(packet, address)
+        emulator.sendto(packet, address)
         print(f"Sent RESPONSE {sequence}, attempt {attempts + 1}/{max_attempts}")
         responses[address] = (
             sequence, packet, attempts + 1, time.monotonic() + timeout_seconds
@@ -48,6 +49,9 @@ def main():
     parser.add_argument("--port",type=int,required=True)
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
+    parser.add_argument(
+        "--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[]
+    )
     args = parser.parse_args()
     if args.timeout_ms <= 0 or args.max_attempts <= 0:
         parser.error("--timeout-ms and --max-attempts must be positive")
@@ -56,6 +60,7 @@ def main():
     
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((config.LOOPBACK_IP,args.port))
+        emulator = NetworkEmulator(sock, "server", args.drop_first)
         sock.settimeout(min(config.RECEIVE_POLL_SECONDS, timeout_seconds))
         responses = {}
         next_response = {}
@@ -67,7 +72,7 @@ def main():
         try:
             while True:
                 retry_responses(
-                    sock, responses, closed_clients, timeout_seconds, args.max_attempts
+                    emulator, responses, closed_clients, timeout_seconds, args.max_attempts
                 )
 
                 try:
@@ -158,7 +163,7 @@ def main():
                     print(f"Discarded packet: {exc}")
 
                 if last_ack != config.NO_ACK_NUMBER:
-                    sock.sendto(encode_ack_packet(last_ack), address)
+                    emulator.sendto(encode_ack_packet(last_ack), address)
         except KeyboardInterrupt:
             print("\nServer stopped.")
 

@@ -4,6 +4,7 @@ import socket
 import threading
 
 import config
+from emulator import NetworkEmulator
 from protocol import (
     decode_ack_packet,
     decode_response_packet,
@@ -16,9 +17,10 @@ from protocol import (
 
 
 class ServerInbox:
-    def __init__(self, sock, server):
+    def __init__(self, sock, server, drop_first=()):
         self.sock = sock
         self.server = server
+        self.emulator = NetworkEmulator(sock, "client", drop_first)
         self.ready = threading.Condition()
         self.stop = threading.Event()
         self.awaiting_ack = config.NO_ACK_NUMBER
@@ -70,14 +72,14 @@ class ServerInbox:
             ):
                 self.last_response = sequence
                 self.response_received = True
-                self.sock.sendto(encode_ack_packet(sequence), self.server)
+                self.emulator.sendto(encode_ack_packet(sequence), self.server)
 
                 if request == self.awaiting_ack:
                     self.ack_received = True
 
                 self.ready.notify_all()
             elif self.last_response != config.NO_ACK_NUMBER:
-                self.sock.sendto(encode_ack_packet(self.last_response), self.server)
+                self.emulator.sendto(encode_ack_packet(self.last_response), self.server)
 
     def expect_response(self, request, kind, size):
         with self.ready:
@@ -94,7 +96,7 @@ class ServerInbox:
             self.ack_received = False
 
         for attempt in range(1, max_attempts + 1):
-            self.sock.sendto(packet, self.server)
+            self.emulator.sendto(packet, self.server)
             print(f"Sent packet {sequence}, attempt {attempt}/{max_attempts}")
 
             with self.ready:
@@ -114,6 +116,9 @@ def main():
     parser.add_argument("--timeout-ms", type=int, default=config.DEFAUDEFAULT_TIMEOUT_MS)
     parser.add_argument("--max-attempts", type=int, default=config.DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--payload-size",type=int,default=config.DEFAULT_PAYLOAD_SIZE_BYTES)
+    parser.add_argument(
+        "--drop-first", action="append", choices=config.EMULATOR_PACKET_TYPES, default=[]
+    )
     args = parser.parse_args()
     if not config.MIN_PAYLOAD_SIZE_BYTES <= args.payload_size <= config.MAX_PAYLOAD_SIZE_BYTES:
         parser.error("--payload-size must be between 64 and 1024 bytes")
@@ -122,7 +127,9 @@ def main():
     server = (socket.gethostbyname(args.server_ip), args.server_port)
     timeout_seconds = args.timeout_ms / 1000
     
-    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock, ServerInbox(sock, server) as inbox:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock, ServerInbox(
+        sock, server, args.drop_first
+    ) as inbox:
         sequence = config.INITIAL_SEQUENCE_NUMBER
         open_packet = encode_open_packet(sequence)
         if not inbox.send_with_retry(open_packet, sequence, timeout_seconds, args.max_attempts):

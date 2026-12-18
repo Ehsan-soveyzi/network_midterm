@@ -45,3 +45,14 @@ MESSAGE_TYPE_TEXT = 1
 MESSAGE_TYPE_FILE = 2
 MAX_FILE_BYTES = 5 * 1024 * 1024
 RECEIVED_DIR = "received"
+
+
+# emulator setting
+EMULATOR_PACKET_TYPES = {
+    "open": PACKET_TYPE_OPEN,
+    "close": PACKET_TYPE_CLOSE,
+    "message-start": PACKET_TYPE_MESSAGE_START,
+    "data": PACKET_TYPE_DATA,
+    "ack": PACKET_TYPE_ACK,
+    "response": PACKET_TYPE_RESPONSE,
+}
